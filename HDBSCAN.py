@@ -107,12 +107,12 @@ assert len(feature_importance_df) == len(morph_cat_df.columns)
 print("Shape of important features:", len(feature_importance))
 print("Number of cleaned features:", len(morph_cat_df.columns))
 
-#plot feature importance for top 20 features
+#plot feature importance for top features
 plt.figure(figsize=(10, 8))
 
 plt.barh(
-    feature_importance_df['Feature'].head(20)[::-1],
-    feature_importance_df['Importance'].head(20)[::-1]
+    feature_importance_df['Feature'].head(n_imp_features)[::-1],
+    feature_importance_df['Importance'].head(n_imp_features)[::-1]
 )
 
 plt.xlabel('PCA Feature Contribution')
@@ -142,7 +142,7 @@ print("Remaining missing values:", morph_cat_df.isna().sum().sum())
 
 #train hdbscan
 
-clusterer = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size,min_samples=min_samples)
+clusterer = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size, min_samples=min_samples, prediction_data=True)
 labels = clusterer.fit_predict(X_selected)
 scores = clusterer.outlier_scores_
 
