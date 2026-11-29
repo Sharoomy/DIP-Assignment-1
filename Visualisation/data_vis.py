@@ -34,6 +34,7 @@ files = {
 
 #load files and print collumn names and first 5 rows
 tables = {}
+shapes = []
 
 with open("data_table.txt", "w") as output:
 
@@ -52,3 +53,10 @@ with open("data_table.txt", "w") as output:
 
         print("\nFirst 5 rows:", file=output)
         print(table[:5], file=output)
+
+    print("\nTable shapes (name, rows, columns):", file=output)
+    print(shapes, file=output)
+
+print("Table shapes (name, rows, columns):")
+for s in shapes:
+    print(s)
