@@ -57,6 +57,7 @@ with open("data_table.txt", "w") as output:
     print("\nTable shapes (name, rows, columns):", file=output)
     print(shapes, file=output)
 
+shapes = [(name, len(t), len(t.colnames)) for name, t in tables.items()]
+
 print("Table shapes (name, rows, columns):")
-for s in shapes:
-    print(s)
+print(shapes)
