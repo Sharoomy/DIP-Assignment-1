@@ -182,7 +182,7 @@ anomaly_threshold = np.quantile(iso_decision_scores, anomaly_frac)
 morph_cat_df_imputed["anomaly_score"] = -iso_decision_scores
 morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores < anomaly_threshold, -1, 1)
 
-print('Total anomalies:', morph_cat_df["anomaly"].value_counts())
+print('Total anomalies:', morph_cat_df_imputed["anomaly"].value_counts())
 
 #make normal and anomaly dataframes
 normal = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == 1]
