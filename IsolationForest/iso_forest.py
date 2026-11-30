@@ -200,35 +200,55 @@ ano_score = -morph_cat_df["anomaly_score"].to_numpy()
 flagged = morph_cat_df["anomaly"].to_numpy() == -1
 
 #threshold merger and perculiar score
-labelled = val_df["MAJOR_MERGER"].notna().to_numpy()
 is_merger = (val_df["MAJOR_MERGER"] > merger_threshold).to_numpy()
 is_peculiar = (val_df["PECULIAR_YES"] > merger_threshold).to_numpy()
 
+labelled_merger = val_df["MAJOR_MERGER"].notna().to_numpy()
+labelled_peculiar = val_df["PECULIAR_YES"].notna().to_numpy()
+
 #picks most top anomalous objects
-def top_mask(score, frac):
-    return score >= np.quantile(score, 1 - frac)
+def top_mask(score_array, fraction):
+    cutoff = np.quantile(score_array, 1 - fraction)
+    return score_array >= cutoff
 
 #comapres anomalies
-def evaluate(flagged, truth, labelled):
-    f, t = flagged & labelled, truth & labelled
-    base_rate = t.sum() / labelled.sum()
+def evaluate(flagged, truth, labelled_mask):
+    f = flagged & labelled_mask
+    t = truth & labelled_mask
+
+    total_labelled = labelled_mask.sum()
+    
+    if total_labelled == 0:
+        return {"flagged": 0, "true_pos": 0, "base_rate": 0, "precision": 0, "recall": 0, "lift": 0}
+
+    base_rate = t.sum() / total_labelled
     tp = (f & t).sum()
-    precision = tp / f.sum() if f.sum() else np.nan
-    recall = tp / t.sum() if t.sum() else np.nan
-    lift = precision / base_rate if base_rate > 0 else np.nan
+    
+    precision = tp / f.sum() if f.sum() > 0 else 0
+    recall = tp / t.sum() if t.sum() > 0 else 0
+    lift = precision / base_rate if base_rate > 0 else 0
+    
     return {"flagged": int(f.sum()), "true_pos": int(tp), "base_rate": base_rate,
             "precision": precision, "recall": recall, "lift": lift}
 
 #combines validation features
-print(f"\nMerger base rate: {is_merger[labelled].mean():.2%}")
-for name, truth in [("MAJOR_MERGER", is_merger), ("PECULIAR_YES", is_peculiar)]:
-    print(name, evaluate(flagged, truth, labelled))
+print(f"\nMerger base rate: {is_merger.mean():.2%}") # Use the actual mean of the truth
+for name, truth, l_mask in [("MAJOR_MERGER", is_merger, labelled_merger), 
+                            ("PECULIAR_YES", is_peculiar, labelled_peculiar)]:
+    print(name, evaluate(flagged, truth, l_mask))
 
 #precision-at-k curve 
-print("\nLift vs flagged fraction (merger):")
+
+print("\n--- Precision-at-k Analysis (Merger) ---")
+print(f"{'Flagged %':<12} | {'Precision':<12} | {'Lift':<10}")
+print("-" * 40)
+
 for frac in [0.01, 0.02, 0.05, 0.10, 0.20]:
-    r = evaluate(top_mask(ano_score, frac), is_merger, labelled)
-    print(f"  top {frac:>4.0%}: precision={r['precision']:.2%}  lift={r['lift']:.2f}")
+    # Generate mask for the top X% of most anomalous objects
+    mask = top_mask(ano_score, frac)
+    r = evaluate(mask, is_merger, labelled_merger)
+
+    print(f"Top {frac:>4.0%}    | {r['precision']:>10.2%} | {r['lift']:>10.2f}x")
 
 #use shap to determine what is counted as an anomaly
 order = np.argsort(-ano_score)
