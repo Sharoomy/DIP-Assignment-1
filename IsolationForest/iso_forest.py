@@ -16,30 +16,31 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import shap
+
 #parameters
 n_imp_features = 10
-
-contamination = 0.05  
 n_estimators = 100
 sample_size = 256
 ran_state = 22
+anomaly_frac = 0.05  
+n_explain = 500
+merger_threshold = 0.5
 
 #load data
 
 path = Path("/user/home/dl23921/ass1/DIP_2026")
-
 morph_cat = "EUC_MER_FINAL-MORPH-CAT_TILE102159484-AE979F_20241026T003045.182961Z_00.00.fits"
 
 with fits.open(path / morph_cat) as hdul:
     morph_cat_table = Table(hdul[1].data)
 
-#valisdation features
-val_features = [
-    "MAJOR_MERGER",
-    "PECULIAR_YES",
-    "CLUMP_COUNT_UNUSUAL_ANY_THRESHOLD"
-]
+ids = np.asarray(morph_cat_table["OBJECT_ID"]).astype(np.int64)
 
+#validation features
+val_features = ["MAJOR_MERGER", "PECULIAR_YES", "CLUMP_COUNT_UNUSUAL_ANY_THRESHOLD"]
+
+#get rid of positional/error and other features not useful for anomalies
 metadata_features = [col for col in morph_cat_table.colnames
     if (
         col.endswith("_ERR")
@@ -61,48 +62,37 @@ physical_features = [
     if col not in metadata_features and col not in val_features
 ]
 
-#selects numerical collumns
+#clean the data
 morph_cat_df = pd.DataFrame( {f: np.asarray(morph_cat_table[f], dtype=float) for f in physical_features})
-
-morph_cat_df = morph_cat_df.apply(pd.to_numeric, errors='coerce')
 morph_cat_df = morph_cat_df.replace([np.inf, -np.inf], np.nan)
-
-#drops constant collumns
 morph_cat_df = morph_cat_df.loc[:, morph_cat_df.nunique(dropna=True) > 1]
 
 print("Rows and columns after cleaning:", morph_cat_df.shape)
 
-#make validation features dataframe v
+#make validation features dataframe 
 val_df = pd.DataFrame(
     {f: np.asarray(morph_cat_table[f])[morph_cat_df.index] for f in val_features},
     index=morph_cat_df.index,
 )
 
-#replace missing values with column medians
-imputer = SimpleImputer(strategy="median")
-X_imputed = imputer.fit_transform(morph_cat_df)
+print(val_df.describe().T)
 
-morph_cat_df_imputed = pd.DataFrame(X_imputed, columns=morph_cat_df.columns,index=morph_cat_df.index)
-morph_cat_df = morph_cat_df_imputed 
+#impute and scale data
+X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
+X_scaled = StandardScaler().fit_transform(X_imp)
 
-#scale data
-scaler = StandardScaler()
-X_scaled = scaler.fit_transform(X_imputed)
-
-#run pca
+#run pca to select top features 
 pca_model = PCA(n_components=0.95)
 X_pca = pca_model.fit_transform(X_scaled)
+
+#calacute importance of features from pca loadings
+feature_importance = np.sum(X_pca.components_**2 * X_pca.explained_variance_ratio_[:, None], axis=0)
+
 
 print("Number of PCA components:", pca_model.n_components_)
 print(f"Explained variance for PCA 1 & 2:", pca_model.explained_variance_ratio_)
 print(f"Explained variance total:", np.sum(pca_model.explained_variance_ratio_))
 
-#calacute importance of features from pca loadings
-feature_importance = np.sum(
-    pca_model.components_**2 *
-    pca_model.explained_variance_ratio_[:, np.newaxis],
-    axis=0
-)
 
 #make dataframe of important features
 feature_importance_df = pd.DataFrame({
@@ -116,18 +106,19 @@ feature_importance_df = feature_importance_df.sort_values(
     ascending=False
 )
 
+#make sure collumns align to original data
 assert len(feature_importance) == len(morph_cat_df.columns)
 assert len(feature_importance_df) == len(morph_cat_df.columns)
 
 print("Shape of important features:", len(feature_importance))
 print("Number of cleaned features:", len(morph_cat_df.columns))
 
-#plot feature importance for top 20 features
+#plot feature importance for top features
 plt.figure(figsize=(10, 8))
 
 plt.barh(
-    feature_importance_df['Feature'].head(20)[::-1],
-    feature_importance_df['Importance'].head(20)[::-1]
+    feature_importance_df['Feature'].head(n_imp_features)[::-1],
+    feature_importance_df['Importance'].head(n_imp_features)[::-1]
 )
 
 plt.xlabel('PCA Feature Contribution')
@@ -138,27 +129,16 @@ plt.tight_layout()
 plt.savefig('pca_imp_feat.png', dpi=200)
 
 #select  most important original features
-top_features = feature_importance_df['Feature'].head(
-    n_imp_features
-).tolist()
+top_features = feature_importance_df['Feature'].head(n_imp_features).tolist()
 
 #extract selected features from scaled dataset
-selected_indices = [
-    list(morph_cat_df.columns).index(col)
-    for col in top_features
-]
+selected_indices = [list(morph_cat_df.columns).index(col)for col in top_features]
 
 X_selected = X_scaled[:, selected_indices]
 
-#print checks after cleaning
-print("Original catalogue rows:", len(morph_cat_table))
-print("Rows after cleaning:", len(morph_cat_df))
-print("Remaining missing values:", morph_cat_df.isna().sum().sum())
-
-
 
 #train isolation forest
-iso_forest = IsolationForest(contamination=contamination, 
+iso_forest = IsolationForest(contamination=anomaly_frac, 
                              n_estimators=n_estimators, 
                              max_samples=sample_size, 
                              random_state=ran_state)
@@ -170,11 +150,12 @@ iso_forest.fit(X_selected)
 morph_cat_df["anomaly_score"] = iso_forest.decision_function(X_selected)
 morph_cat_df["anomaly"] = iso_forest.predict(X_selected)
 
-print(morph_cat_df["anomaly"].value_counts())
+print('Total anomalies:', morph_cat_df["anomaly"].value_counts())
 
 #make normal and anomaly dataframes
 normal = morph_cat_df[morph_cat_df["anomaly"] == 1]
 anomalies = morph_cat_df[morph_cat_df["anomaly"] == -1]
+
 
 #visualise anomaly scores using density plot
 
@@ -213,21 +194,74 @@ plt.savefig("anomaly_density_isoforest.png", dpi=200)
 
 #valide using the val features
 
+#define anomaly score
+ano_score = -morph_cat_df["anomaly_score"].to_numpy()
+flagged = morph_cat_df["anomaly"].to_numpy() == -1
+
+#threshold merger and perculiar score
+labelled = val_df["MAJOR_MERGER"].notna().to_numpy()
+is_merger = (val_df["MAJOR_MERGER"] > merger_threshold).to_numpy()
+is_peculiar = (val_df["PECULIAR_YES"] > merger_threshold).to_numpy()
+
+#picks most top anomalous objects
+def top_mask(score, frac):
+    return score >= np.quantile(score, 1 - frac)
+
+#comapres anomalies
+def evaluate(flagged, truth, labelled):
+    f, t = flagged & labelled, truth & labelled
+    base_rate = t.sum() / labelled.sum()
+    tp = (f & t).sum()
+    precision = tp / f.sum() if f.sum() else np.nan
+    recall = tp / t.sum() if t.sum() else np.nan
+    lift = precision / base_rate if base_rate > 0 else np.nan
+    return {"flagged": int(f.sum()), "true_pos": int(tp), "base_rate": base_rate,
+            "precision": precision, "recall": recall, "lift": lift}
+
 #combines validation features
-results_df = pd.DataFrame({
-    'is_anomaly_predicted': morph_cat_df["anomaly"],
-    'is_merger_actual': val_df["MAJOR_MERGER"],
-    'is_peculiar_actual': val_df["PECULIAR_YES"]
-})
+print(f"\nMerger base rate: {is_merger[labelled].mean():.2%}")
+for name, truth in [("MAJOR_MERGER", is_merger), ("PECULIAR_YES", is_peculiar)]:
+    print(name, evaluate(flagged, truth, labelled))
 
-true_positives = ((results_df['is_anomaly_predicted'] == -1) & 
-                  (results_df['is_merger_actual'] == 1)).sum()
+#precision-at-k curve 
+print("\nLift vs flagged fraction (merger):")
+for frac in [0.01, 0.02, 0.05, 0.10, 0.20]:
+    r = evaluate(top_mask(ano_score, frac), is_merger, labelled)
+    print(f"  top {frac:>4.0%}: precision={r['precision']:.2%}  lift={r['lift']:.2f}")
 
-total_predicted_anomalies = (results_df['is_anomaly_predicted'] == -1).sum()
+#use shap to determine what is counted as an anomaly
+order = np.argsort(-ano_score)
+cand = order[:n_explain]
 
-precision = true_positives / total_predicted_anomalies if total_predicted_anomalies > 0 else 0
+explainer = shap.TreeExplainer(iso_forest)
+sv = explainer.shap_values(X_selected[cand])
 
-print(f"Validation Results:")
-print(f"Total anomalies detected: {total_predicted_anomalies}")
-print(f"Successfully caught known mergers: {true_positives}")
-print(f"Precision (Scientific Accuracy): {precision:.2%}")
+#make sure negative shap = pushes towards anomalous
+#use random sample for large spread of score
+rng = np.random.default_rng(ran_state)
+bg = rng.choice(len(X_selected), n_explain, replace=False)
+sv_bg = explainer.shap_values(X_selected[bg])
+corr = np.corrcoef(sv_bg.sum(axis=1), iso_forest.decision_function(X_selected[bg]))[0, 1]
+print(f"Correlation between summed SHAP and decision_function: {corr:.2f}")
+if corr < 0:
+    sv, sv_bg = -sv, -sv_bg
+
+rows = []
+for r, i in enumerate(cand):
+    j = np.argsort(sv[r])[:3]    
+    reason = "; ".join(f"{top_features[k]} ({'high' if X_selected[i, k] > 0 else 'low'}, z={X_selected[i, k]:+.1f})"
+                       for k in j)
+    rows.append({"OBJECT_ID": ids[i], "anomaly_score": ano_score[i], "reason": reason})
+candidates = pd.DataFrame(rows)
+candidates.to_csv("isoforest_top_candidates.csv", index=False)
+print("\nTop candidates:")
+print(candidates.head(10).to_string(index=False))
+
+shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
+plt.tight_layout()
+plt.savefig("isoforest_shap_summary.png", dpi=200)
+plt.close()
+
+
+#save anomalies to csv file
+pd.DataFrame({"OBJECT_ID": ids, "score": ano_score}).to_csv("scores_isoforest.csv", index=False)
