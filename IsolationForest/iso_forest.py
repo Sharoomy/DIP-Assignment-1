@@ -75,23 +75,21 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
+#convert true/false into binar
 def convert_to_binary(series):
-    # This handles strings like 'True'/'False', 'Yes'/'No', or actual Booleans
-    # It converts them to 1.0 and 0.0
     s = series.astype(str).str.lower().str.strip()
     return s.map({'true': 1.0, 'yes': 1.0, '1': 1.0, '1.0': 1.0, 
                   'false': 0.0, 'no': 0.0, '0': 0.0, '0.0': 0.0}).fillna(0.0)
 
-# Apply the conversion to your validation columns
+#convert validation collumns
 val_df["MAJOR_MERGER"] = convert_to_binary(val_df["MAJOR_MERGER"])
 val_df["PECULIAR_YES"] = convert_to_binary(val_df["PECULIAR_YES"])
 
-print("\n--- Validation Data Summary ---")
+print("\nValidation data:")
 for col in val_df.columns:
     print(f"\nFeature: {col}")
-    # Try to get numeric stats, but wrap in a try-except to prevent crashing
     try:
-        # Convert to numeric just in case there are mixed types
+        #convert to numerica
         numeric_col = pd.to_numeric(val_df[col], errors='coerce')
         
         if numeric_col.notna().sum() > 0:
@@ -293,6 +291,7 @@ rng = np.random.default_rng(ran_state)
 bg = rng.choice(len(X_selected), n_explain, replace=False)
 sv_bg = explainer.shap_values(X_selected[bg])
 corr = np.corrcoef(sv_bg.sum(axis=1), iso_forest.decision_function(X_selected[bg]))[0, 1]
+
 print(f"Correlation between summed SHAP and decision_function: {corr:.2f}")
 if corr < 0:
     sv, sv_bg = -sv, -sv_bg
@@ -305,8 +304,9 @@ for r, i in enumerate(cand):
     rows.append({"OBJECT_ID": ids[i], "anomaly_score": ano_score[i], "reason": reason})
 candidates = pd.DataFrame(rows)
 candidates.to_csv("isoforest_top_candidates.csv", index=False)
+
 print("\nTop candidates:")
-print(candidates.head(10).to_string(index=False))
+print(candidates.head(n_imp_features).to_string(index=False))
 
 shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
 plt.tight_layout()
