@@ -190,7 +190,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     recon_imgs = []
     test_ids = []
 
-    for images, targets in x_val:
+    for images, targets in x_test:
 
         #reconstructed images
         reconstructed = autoencoder.predict(images, verbose=0)
