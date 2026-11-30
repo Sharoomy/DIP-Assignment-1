@@ -75,6 +75,17 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
+def convert_to_binary(series):
+    # This handles strings like 'True'/'False', 'Yes'/'No', or actual Booleans
+    # It converts them to 1.0 and 0.0
+    s = series.astype(str).str.lower().str.strip()
+    return s.map({'true': 1.0, 'yes': 1.0, '1': 1.0, '1.0': 1.0, 
+                  'false': 0.0, 'no': 0.0, '0': 0.0, '0.0': 0.0}).fillna(0.0)
+
+# Apply the conversion to your validation columns
+val_df["MAJOR_MERGER"] = convert_to_binary(val_df["MAJOR_MERGER"])
+val_df["PECULIAR_YES"] = convert_to_binary(val_df["PECULIAR_YES"])
+
 print("\n--- Validation Data Summary ---")
 for col in val_df.columns:
     print(f"\nFeature: {col}")
