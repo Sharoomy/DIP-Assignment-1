@@ -79,7 +79,10 @@ pca_model = PCA(n_components=0.95)
 X_pca = pca_model.fit_transform(X_scaled)
 
 #calacute importance of features from pca loadings
-feature_importance = np.sum(X_pca.components_**2 * X_pca.explained_variance_ratio_[:, None], axis=0)
+feature_importance = np.sum(
+    pca_model.components_**2 * pca_model.explained_variance_ratio_[:, None],
+    axis=0,
+)
 
 #make dataframe of important features
 feature_importance_df = pd.DataFrame({
