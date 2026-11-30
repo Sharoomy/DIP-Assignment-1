@@ -82,6 +82,9 @@ def normalise_images(images, galaxy_id):
     image = tf.clip_by_value(images, lower, upper)
     image = (image - lower) / (upper - lower)
 
+    #add small value to prevent dividing by 0
+    image = image + 1e-7 
+
     #resize images to img_size for autoencoder input
     image = tf.image.resize(image[..., tf.newaxis], (img_size, img_size))
 
@@ -170,7 +173,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #train autoencoder
     autoencoder = SimpleAutoencoder(latent_dimensions)
 
-    autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
+    autoencoder.compile(optimizer='adam', loss=losses.MeanAbsoluteError())
 
     history = autoencoder.fit(
         x_train,
