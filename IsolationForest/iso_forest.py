@@ -264,4 +264,5 @@ plt.close()
 
 
 #save anomalies to csv file
+assert len(ids) == len(ano_score)
 pd.DataFrame({"OBJECT_ID": ids, "score": ano_score}).to_csv("scores_isoforest.csv", index=False)

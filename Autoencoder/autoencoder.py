@@ -1,6 +1,7 @@
 #imports
 import numpy as np
 import matplotlib.pyplot as plt
+import pandas as pd
 
 import tensorflow as tf
 from tensorflow.keras import layers, losses
@@ -27,8 +28,6 @@ img_size = 28
 #load data
 
 path = Path("/user/home/dl23921/ass1/DIP_2026")
-
-#open cutout catalog
 cutout_cat = "EUC_MER_FINAL-CUTOUTS-CAT_TILE102159484-73BCF1_20241025T145359.184204Z_00.00.fits"
 
 with fits.open(path / cutout_cat) as hdul:
@@ -165,11 +164,11 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #preprocess datasets (shuffle training data)
     
     x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
-                      .map(lambda image, galaxy_id: (image, image)) \
+                      .map(lambda image, galaxy_id: (image, galaxy_id)) \
                       .shuffle(500).batch(batch_size).prefetch(tf.data.AUTOTUNE)
     
     x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
-                      .map(lambda image, galaxy_id: (image, image)) \
+                      .map(lambda image, galaxy_id: (image, galaxy_id)) \
                       .batch(batch_size).prefetch(tf.data.AUTOTUNE)
 
     #train autoencoder
@@ -187,19 +186,21 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     recon_errs = []
     og_imgs = []
     recon_imgs = []
+    test_ids = []
 
     for images, targets in x_test:
 
         reconstructed = autoencoder.predict(images, verbose=0)
-
         errors = tf.reduce_mean(tf.square(images - reconstructed),axis=(1, 2, 3))
 
         recon_errs.extend(errors.numpy())
-
         og_imgs.extend(images.numpy())
         recon_imgs.extend(reconstructed)
+        test_ids.extend(targets.numpy())
 
+    #convert to array
     recon_errs = np.array(recon_errs)
+    test_ids = np.array(test_ids)
 
     print("Reconstruction errors shape:", recon_errs.shape)
     
@@ -222,7 +223,9 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     #calculate normal and anomaly errors
     normal_errors = recon_errs[recon_errs <= anomaly_threshold]
+
     anomaly_errors = recon_errs[anomaly_indices]
+    anomaly_ids = test_ids[anomaly_indices]
 
     #visualise anomalies using reconstruction error density plot
     plt.figure(figsize=(10, 6))
@@ -250,22 +253,40 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     
 
     #compare reconstructed cutout to actual
-    plt.figure(figsize=(10, 5))
+    plt.figure(figsize=(10, 10))
 
     for i in range(len(original_anomalies)):
 
+        #get images
+        original_image = np.asarray(original_anomalies[i]).squeeze()
+        reconstructed_image = np.asarray(reconstructed_anomalies[i]).squeeze()
+        
+        pixel_error = np.square(original_image - reconstructed_image)
+        pixel_error = pixel_error / (pixel_error.max() + 1e-8)
+        
         #original image
         plt.subplot(2, 3, i + 1)
-        plt.imshow(original_anomalies[i].squeeze(), cmap='gray')
+        plt.imshow(original_image, cmap='gray')
         plt.title("Original")
         plt.axis('off')
 
         #reconstructed image
         plt.subplot(2, 3, i + 4)
-        plt.imshow(reconstructed_anomalies[i].squeeze(), cmap='gray')
+        plt.imshow(reconstructed_image, cmap='gray')
         plt.title("Reconstructed")
+        plt.axis('off')
+
+        #overlaid heatmap
+        plt.subplot(2, 3, i + 7)
+        plt.imshow(original_image, cmap='gray')
+        plt.imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
+        plt.title("Overlaid heatmap")
         plt.axis('off')
 
     plt.tight_layout()
     plt.savefig("gal_compare_autoencoder.png", dpi=200)
 
+    #save anomalies in file
+
+    assert len(anomaly_ids) == len(anomaly_errors)
+    pd.DataFrame({"OBJECT_ID": anomaly_ids, "score": anomaly_errors}).to_csv("scores_autoencoder.csv", index=False)
