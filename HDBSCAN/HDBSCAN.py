@@ -130,7 +130,9 @@ for mcs in min_cluster_sizes:
         
         #identify non noise points
         is_noise = (labels == -1)
-        n_clusters = len(set(labels[~is_noise]))
+        unique_labels = np.unique(labels)
+        non_noise_labels = unique_labels[unique_labels != -1]
+        n_clusters = len(non_noise_labels)
         
         #evaluate using silohoutte score
         if n_clusters >= 2:
