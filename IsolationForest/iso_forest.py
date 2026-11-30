@@ -75,6 +75,25 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
+print("\n--- Validation Data Summary ---")
+for col in val_df.columns:
+    print(f"\nFeature: {col}")
+    # Try to get numeric stats, but wrap in a try-except to prevent crashing
+    try:
+        # Convert to numeric just in case there are mixed types
+        numeric_col = pd.to_numeric(val_df[col], errors='coerce')
+        
+        if numeric_col.notna().sum() > 0:
+            print(f"  Count:  {numeric_col.count()}")
+            print(f"  Mean:   {numeric_col.mean():.4f}")
+            print(f"  Std:    {numeric_col.std():.4f}")
+            print(f"  Min:    {numeric_col.min():.4f}")
+            print(f"  Max:    {numeric_col.max():.4f}")
+        else:
+            print("  (No numeric data found in this column)")
+    except Exception as e:
+        print(f"  Could not calculate numeric stats: {e}")
+
 #impute and scale data
 X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
 X_scaled = StandardScaler().fit_transform(X_imp)
