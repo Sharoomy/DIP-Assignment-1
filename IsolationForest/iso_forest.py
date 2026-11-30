@@ -217,7 +217,7 @@ for i, col in enumerate(plot_cols):
     data_anom = anomalies[col].dropna()
 
     #determine range
-    lo, hi = np.percentile(morph_cat_df[col], [0.1, 99.9])
+    lo, hi = np.percentile(morph_cat_df_imputed[col], [0.1, 99.9])
     bins = np.linspace(lo, hi, 60)
 
     #calculate weighted histogram
@@ -249,8 +249,8 @@ plt.savefig("anomaly_discriminatory_features.png", dpi=200)
 #valide using the val features
 
 #define anomaly score
-ano_score = -morph_cat_df["anomaly_score"].to_numpy()
-flagged = morph_cat_df["anomaly"].to_numpy() == -1
+ano_score = -morph_cat_df_imputed["anomaly_score"].to_numpy()
+flagged = morph_cat_df_imputed["anomaly"].to_numpy() == -1
 
 #threshold merger and perculiar score
 is_merger = (val_df["MAJOR_MERGER"] > merger_threshold).to_numpy()
