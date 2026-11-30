@@ -21,7 +21,7 @@ import astropy.units as u
 cutout_size = 64
 latent_dimensions = 64
 epochs = 5
-batch_size = 64
+batch_size = 32
 img_size = 28
 
 #load data
@@ -119,9 +119,12 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #estimate normalisation from a sample of images
     sample_images = []
 
-    for image, galaxy_id in gal_img_gen(
-        mosaic_img, wcs, cutout_table
+    for i, (image, galaxy_id) in enumerate(
+    gal_img_gen(mosaic_img, wcs, cutout_table)
     ):
+
+        if i >= 200:
+            break
 
         sample_images.append(image.ravel())
 
