@@ -75,7 +75,8 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
-print('Validation data:',val_df.describe().T)
+print("Validation data:")
+print(val_df.describe(include='all').T)
 
 #impute and scale data
 X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
@@ -85,8 +86,11 @@ X_scaled = StandardScaler().fit_transform(X_imp)
 pca_model = PCA(n_components=0.95)
 X_pca = pca_model.fit_transform(X_scaled)
 
-#calacute importance of features from pca loadings
-feature_importance = np.sum(X_pca.components_**2 * X_pca.explained_variance_ratio_[:, None], axis=0)
+#calculate importance of features from PCA loadings
+feature_importance = np.sum(
+    pca_model.components_**2 * pca_model.explained_variance_ratio_[:, None],
+    axis=0,
+)
 
 print("Number of PCA components:", pca_model.n_components_)
 print(f"Explained variance for PCA 1 & 2:", pca_model.explained_variance_ratio_)
