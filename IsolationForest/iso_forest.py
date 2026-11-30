@@ -105,6 +105,7 @@ for col in val_df.columns:
 
 #impute and scale data
 X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
+morph_cat_df_imputed = pd.DataFrame(X_imp, columns=morph_cat_df.columns, index=morph_cat_df.index)
 X_scaled = StandardScaler().fit_transform(X_imp)
 
 #run pca to select top features 
@@ -175,50 +176,74 @@ iso_forest = IsolationForest(contamination=anomaly_frac,
 iso_forest.fit(X_selected)
 
 #calculate anomaly scores and predictions
+iso_decision_scores = iso_forest.decision_function(X_selected)
+anomaly_threshold = np.quantile(iso_decision_scores, anomaly_frac)
 
-morph_cat_df["anomaly_score"] = iso_forest.decision_function(X_selected)
-morph_cat_df["anomaly"] = iso_forest.predict(X_selected)
+morph_cat_df_imputed["anomaly_score"] = -iso_decision_scores
+morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores < anomaly_threshold, -1, 1)
 
 print('Total anomalies:', morph_cat_df["anomaly"].value_counts())
 
 #make normal and anomaly dataframes
-normal = morph_cat_df[morph_cat_df["anomaly"] == 1]
-anomalies = morph_cat_df[morph_cat_df["anomaly"] == -1]
+normal = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == 1]
+anomalies = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == -1]
 
 
 #visualise anomaly scores using density plot
 
 #density plots of normal vs anomalous objects for every feature
+
+#filter features
+significant_features = []
+for col in top_features:
+    diff = np.abs(normal[col].mean() - anomalies[col].mean())
+    combined_std = np.std(morph_cat_df[col])
+    if diff > (0.5 * combined_std):
+        significant_features.append(col)
+
 plot_cols = top_features + ["anomaly_score"]
 
-fig, axes = plt.subplots(3, 4, figsize=(20, 12))
+n_cols = 3 
+n_rows = int(np.ceil(len(plot_cols) / n_cols))
+fig, axes = plt.subplots(n_rows, n_cols, figsize=(5 * n_cols, 4 * n_rows))
 axes = axes.flatten()
 
-for ax, col in zip(axes, plot_cols):
-   
-   
-    lo, hi = np.percentile(morph_cat_df[col], [0.1, 99.9])
-    bins = np.linspace(lo, hi, 80)
+print(f"Plotting {len(plot_cols)} features across {n_rows * n_cols} subplots.")
 
-    ax.hist(normal[col], bins=bins, density=True, alpha=0.5,
+for i, col in enumerate(plot_cols):
+    ax = axes[i]
+    
+    data_norm = normal[col].dropna()
+    data_anom = anomalies[col].dropna()
+
+    #determine range
+    lo, hi = np.percentile(morph_cat_df[col], [0.1, 99.9])
+    bins = np.linspace(lo, hi, 60)
+
+    #calculate weighted histogram
+    weight_norm = np.ones(len(data_norm)) / max(len(data_norm), 1)
+    weight_anom = np.ones(len(data_anom)) / max(len(data_anom), 1)
+
+    ax.hist(data_norm, bins=bins, weights=weight_norm, alpha=0.5,
             color="tab:green", label=f"Normal (N={len(normal):,})")
-    ax.hist(anomalies[col], bins=bins, density=True, alpha=0.5,
+    ax.hist(data_anom, bins=bins, weights=weight_anom, alpha=0.5,
             color="tab:red", label=f"Anomaly (N={len(anomalies):,})")
 
     ax.set_xlabel(col)
-    ax.set_ylabel("Density")
-    ax.legend()
+    ax.set_ylabel("Relative Density")
+    ax.legend(fontsize=8)
 
-#decision threshold line at 0
-axes[len(plot_cols) - 1].axvline(0, color="black", ls="--", lw=1)
+    #add threshold for anomaly plot
+    if col == "anomaly_score":
+        ax.axvline(-anomaly_threshold, color="black", ls="--", lw=2, label="Threshold")
+        ax.legend()
 
-#hide the unused panel
-for ax in axes[len(plot_cols):]:
-    ax.set_visible(False)
+#hide unused plots
+for j in range(i + 1, len(axes)):
+    axes[j].set_visible(False)
 
 plt.tight_layout()
-plt.savefig("anomaly_density_isoforest.png", dpi=200)
-
+plt.savefig("anomaly_discriminatory_features.png", dpi=200)
 
 
 #valide using the val features
@@ -286,6 +311,7 @@ explainer = shap.TreeExplainer(iso_forest)
 sv = explainer.shap_values(X_selected[cand])
 
 #make sure negative shap 
+
 #use random sample for large spread of score
 rng = np.random.default_rng(ran_state)
 bg = rng.choice(len(X_selected), n_explain, replace=False)
@@ -308,7 +334,10 @@ candidates.to_csv("isoforest_top_candidates.csv", index=False)
 print("\nTop candidates:")
 print(candidates.head(n_imp_features).to_string(index=False))
 
+plt.close('all') 
+
 shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
+plt.title("Feature Importance (SHAP Values)", fontsize=16, pad=20)
 plt.tight_layout()
 plt.savefig("isoforest_shap_summary.png", dpi=200)
 
