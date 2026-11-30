@@ -119,7 +119,7 @@ plt.figure(figsize=(10, 8))
 plt.barh(
     feature_importance_df['Feature'].head(n_imp_features)[::-1],
     feature_importance_df['Importance'].head(n_imp_features)[::-1],
-    width = 0.8, color = 'm', align = "center"
+    color = 'm', align = "center"
 )
 
 plt.xlabel('PCA Feature Contribution')
