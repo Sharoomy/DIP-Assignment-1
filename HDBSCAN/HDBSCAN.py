@@ -130,20 +130,23 @@ for mcs in min_cluster_sizes:
         
         #identify non noise points
         is_noise = (labels == -1)
-        unique_labels = np.unique(labels)
-        non_noise_labels = unique_labels[unique_labels != -1]
-        n_clusters = len(non_noise_labels)
-        
-        #evaluate using silohoutte score
-        if n_clusters >= 2:
-            keep = ~is_noise
+        non_noise_indices = np.where(~is_noise)[0]
+        n_clusters = len(np.unique(labels[~is_noise]))
 
-            if keep.sum() > 100:
-                #use subsample to keep fast
-                idx = np.random.choice(np.where(keep)[0], size=min(1000, keep.sum()), replace=False)
-                score = silhouette_score(X_selected[idx], labels[idx])
-            else:
-                score = silhouette_score(X_selected[keep], labels[keep])
+        #evaluate using silohoutte score
+        if n_clusters >= 2 and len(non_noise_indices) > 1:
+            try:
+                if len(non_noise_indices) > 100:
+                    idx = np.random.choice(non_noise_indices, size=min(1000, len(non_noise_indices)), replace=False)
+                else:
+                    idx = non_noise_indices
+
+                if len(np.unique(labels[idx])) >= 2:
+                    score = silhouette_score(X_selected[idx], labels[idx])
+                else:
+                    score = -1
+            except Exception:
+                score = -1 
         else:
             #score for finding no clusters
             score = -1 
