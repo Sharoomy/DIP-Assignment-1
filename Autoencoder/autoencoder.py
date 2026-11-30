@@ -251,7 +251,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     
 
     #compare reconstructed cutout to actual
-    plt.figure(figsize=(10, 10))
+    plt.figure(figsize=(12, 10))
 
     for i in range(len(original_anomalies)):
 
@@ -263,19 +263,19 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         pixel_error = pixel_error / (pixel_error.max() + 1e-8)
         
         #original image
-        plt.subplot(2, 3, i + 1)
+        plt.subplot(3, 3, i + 1)
         plt.imshow(original_image, cmap='gray')
         plt.title("Original")
         plt.axis('off')
 
         #reconstructed image
-        plt.subplot(2, 3, i + 4)
+        plt.subplot(3, 3, i + 4)
         plt.imshow(reconstructed_image, cmap='gray')
         plt.title("Reconstructed")
         plt.axis('off')
 
         #overlaid heatmap
-        plt.subplot(2, 3, i + 7)
+        plt.subplot(3, 3, i + 7)
         plt.imshow(original_image, cmap='gray')
         plt.imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
         plt.title("Overlaid Heatmap")
