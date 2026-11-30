@@ -275,10 +275,10 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         plt.subplot(2, 3, i + 7)
         plt.imshow(original_image, cmap='gray')
         plt.imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
-        plt.title("Overlaid heatmap")
+        plt.title("Overlaid Heatmap")
         plt.axis('off')
 
-    plt.title("Comparison on original, reconstructed and overlaid error heatmap images")
+    plt.title("Comparison of Images using Autoencoder")
     plt.tight_layout()
     plt.savefig("gal_compare_autoencoder.png", dpi=200)
 

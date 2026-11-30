@@ -22,7 +22,6 @@ anomaly_frac = 0.05
 n_imp_features = 10
 
 #load data
-
 path = Path("/user/home/dl23921/ass1/DIP_2026")
 morph_cat = "EUC_MER_FINAL-MORPH-CAT_TILE102159484-AE979F_20241026T003045.182961Z_00.00.fits"
 
@@ -148,7 +147,8 @@ for mcs in min_cluster_sizes:
         #store results
         results_log.append({'mcs': mcs, 'ms': ms, 'score': score, 'n_clusters': n_clusters})
         print(f"Tested: mcs={mcs}, ms={ms} | Clusters={n_clusters} | Silhouette={score:.3f}")
-        
+
+        #select best parameters
         if score > best_score:
             best_score = score
             best_params = {'min_cluster_size': mcs, 'min_samples': ms}
@@ -178,7 +178,7 @@ plt.yticks(range(len(heatmap_data.index)),heatmap_data.index)
 
 plt.xlabel("Minimum Samples")
 plt.ylabel("Minimum Cluster Size")
-plt.title("HDBSCAN Parameter Optimisation")
+plt.title("HDBSCAN Parameter Optimisation using Grid Search")
 
 #add score values to each cell
 for i in range(len(heatmap_data.index)):
@@ -214,7 +214,7 @@ print(f"Noise points: {is_noise.sum():,} ({is_noise.mean():.1%})")
 print("Largest groups (-1 = noise):")
 
 
-#desnity plot for each feature
+#desnity plot for each feature across each cluster
 
 n_cols = 3 
 n_rows = int(np.ceil(n_imp_features / n_cols))
@@ -232,8 +232,7 @@ for j, (ax, feat) in enumerate(zip(axes, top_features)):
     for cluster in groups:
         data = col[labels == cluster]
         name = "noise" if cluster == -1 else f"Cluster {cluster}"
-        ax.hist(data, bins=bins, density=True, histtype="step", lw=1.5,
-                label=f"{name} (N={len(data):,})")
+        ax.hist(data, bins=bins, density=True, lw=1.5,label=f"{name} (N={len(data):,})")
 
     ax.set_xlabel(f"{feat} (z-score)")
     ax.set_ylabel("Density")
@@ -241,7 +240,8 @@ for j, (ax, feat) in enumerate(zip(axes, top_features)):
 
 for i in range(len(top_features), len(axes)):
     axes[i].set_visible(False)
-                        
+
+plt.title("Density For Each Feature Across Clusters")       
 plt.tight_layout()
 plt.savefig("hdbscan_cluster_density.png", dpi=200)
 
@@ -278,9 +278,9 @@ for ax, col in zip(axes, top_features):
         hi = all_data.max()
 
         print(f"Feature: {col}")
-        print(f"  Normal range: {normal[col].min():.2f} to {normal[col].max():.2f}")
-        print(f"  Anomaly range: {anomalies[col].min():.2f} to {anomalies[col].max():.2f}")
-        print(f"  Plotting bins: {lo:.2f} to {hi:.2f}")
+        print(f"    Normal range: {normal[col].min():.2f} to {normal[col].max():.2f}")
+        print(f"    Anomaly range: {anomalies[col].min():.2f} to {anomalies[col].max():.2f}")
+        print(f"    Plotting bins: {lo:.2f} to {hi:.2f}")
 
         bins = np.linspace(lo, hi, 80)
 
@@ -295,6 +295,7 @@ for ax, col in zip(axes, top_features):
     else:
         ax.set_title(f"{col} (No Data)")
 
+plt.title("Anomaly density across each Feature")
 plt.tight_layout()
 plt.savefig("anomaly_density_hdbscan.png", dpi=200)
 

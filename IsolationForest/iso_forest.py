@@ -88,7 +88,6 @@ X_pca = pca_model.fit_transform(X_scaled)
 #calacute importance of features from pca loadings
 feature_importance = np.sum(X_pca.components_**2 * X_pca.explained_variance_ratio_[:, None], axis=0)
 
-
 print("Number of PCA components:", pca_model.n_components_)
 print(f"Explained variance for PCA 1 & 2:", pca_model.explained_variance_ratio_)
 print(f"Explained variance total:", np.sum(pca_model.explained_variance_ratio_))
@@ -118,7 +117,8 @@ plt.figure(figsize=(10, 8))
 
 plt.barh(
     feature_importance_df['Feature'].head(n_imp_features)[::-1],
-    feature_importance_df['Importance'].head(n_imp_features)[::-1]
+    feature_importance_df['Importance'].head(n_imp_features)[::-1],
+    width = 0.8, color = 'm', align = "center"
 )
 
 plt.xlabel('PCA Feature Contribution')
@@ -236,7 +236,7 @@ cand = order[:n_explain]
 explainer = shap.TreeExplainer(iso_forest)
 sv = explainer.shap_values(X_selected[cand])
 
-#make sure negative shap = pushes towards anomalous
+#make sure negative shap 
 #use random sample for large spread of score
 rng = np.random.default_rng(ran_state)
 bg = rng.choice(len(X_selected), n_explain, replace=False)
@@ -260,8 +260,6 @@ print(candidates.head(10).to_string(index=False))
 shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
 plt.tight_layout()
 plt.savefig("isoforest_shap_summary.png", dpi=200)
-plt.close()
-
 
 #save anomalies to csv file
 assert len(ids) == len(ano_score)
