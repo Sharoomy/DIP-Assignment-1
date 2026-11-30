@@ -19,7 +19,6 @@ import astropy.units as u
 
 #settings
 cutout_size = 64
-
 latent_dimensions = 64
 epochs = 5
 batch_size = 64
@@ -137,8 +136,8 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     if upper <= lower:
         raise ValueError("Normalisaton limits not valid")
 
-    print("Lower limit:", lower)
-    print("Upper limit:", upper)
+    print("Normalisation lower limit:", lower)
+    print("Normalisation upper limit:", upper)
 
     #create train and test datasets
     output_signature = (
@@ -146,19 +145,13 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         tf.TensorSpec(shape=(), dtype=tf.int64)
     )
 
-    #get images from generator
-    train_images = tf.data.Dataset.from_generator(
-        lambda: gal_img_gen(
-            mosaic_img, wcs, cutout_table, split="train"
-        ),
-        output_signature=output_signature
-    )
+    #get images from generator 
+    train_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="train"),
+                                                  output_signature=output_signature
+)
 
-    test_images = tf.data.Dataset.from_generator(
-        lambda: gal_img_gen(
-            mosaic_img, wcs, cutout_table, split="test"
-        ),
-        output_signature=output_signature
+    test_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="test"),
+                                                output_signature=output_signature
     )
 
     #preprocess datasets (shuffle training data)
@@ -190,6 +183,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     for images, targets in x_test:
 
+        #reconstructed images
         reconstructed = autoencoder.predict(images, verbose=0)
         errors = tf.reduce_mean(tf.square(images - reconstructed),axis=(1, 2, 3))
 
@@ -207,10 +201,10 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #visualise reconstruction error
     plt.figure(figsize=(10, 5))
 
-    plt.hist(recon_errs, bins=50)
+    plt.hist(recon_errs, density=True, color = 'm', bins=50)
 
     plt.xlabel("Reconstruction error")
-    plt.ylabel("Number of galaxies")
+    plt.ylabel("Density")
     plt.title("Galaxy Reconstruction Errors")
 
     plt.savefig("recon_error_autoencoder.png", dpi=200)
@@ -241,6 +235,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     plt.xlabel("Reconstruction Error")
     plt.ylabel("Density")
+    plt.title("Anomaly density for Autoencoder")
     plt.legend()
     plt.savefig("anomaly_density_autoencoder.png", dpi=200)
 
@@ -283,10 +278,10 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         plt.title("Overlaid heatmap")
         plt.axis('off')
 
+    plt.title("Comparison on original, reconstructed and overlaid error heatmap images")
     plt.tight_layout()
     plt.savefig("gal_compare_autoencoder.png", dpi=200)
 
     #save anomalies in file
-
     assert len(anomaly_ids) == len(anomaly_errors)
     pd.DataFrame({"OBJECT_ID": anomaly_ids, "score": anomaly_errors}).to_csv("scores_autoencoder.csv", index=False)
