@@ -163,22 +163,25 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #preprocess datasets (shuffle training data)
     
     x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
-                      .map(lambda image, galaxy_id: (image, galaxy_id)) \
+                      .map(lambda image, galaxy_id: (image, image)) \
                       .shuffle(500).batch(batch_size).prefetch(tf.data.AUTOTUNE)
     
-    x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
-                      .map(lambda image, galaxy_id: (image, galaxy_id)) \
+    x_val = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
+                      .map(lambda image, galaxy_id: (image, image)) \
                       .batch(batch_size).prefetch(tf.data.AUTOTUNE)
 
+    x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
+                        .batch(batch_size).prefetch(tf.data.AUTOTUNE)
+    
     #train autoencoder
     autoencoder = SimpleAutoencoder(latent_dimensions)
 
-    autoencoder.compile(optimizer='adam', loss=losses.MeanAbsoluteError())
+    autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
 
     history = autoencoder.fit(
         x_train,
         epochs=epochs,
-        validation_data=x_test
+        validation_data=x_val
     )
 
     #calculate reconstruction error for anomaly detection
@@ -187,7 +190,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     recon_imgs = []
     test_ids = []
 
-    for images, targets in x_test:
+    for images, targets in x_val:
 
         #reconstructed images
         reconstructed = autoencoder.predict(images, verbose=0)
@@ -248,7 +251,9 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     #compare galaxies with reconstructed images for anomalies
 
-    #anomalies for first three images
+    #anomalies for first three most erroneos 
+
+    anomaly_indices = anomaly_indices[np.argsort(recon_errs[anomaly_indices])[::-1]]
     original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
     reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
     
@@ -284,8 +289,8 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         plt.title("Overlaid Heatmap")
         plt.axis('off')
 
-    plt.title("Comparison of Images using Autoencoder")
     plt.tight_layout()
+    plt.suptitle("Comparison of Images using Autoencoder")
     plt.savefig("gal_compare_autoencoder.png", dpi=200)
 
     #save anomalies in file
