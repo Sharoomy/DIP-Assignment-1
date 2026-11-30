@@ -79,11 +79,11 @@ def gal_img_gen(mosaic_img, wcs, cutout_table, split=None):
 #resize the images for processing
 def normalise_images(images, galaxy_id):
 
-    image = tf.clip_by_value(images, lower, upper)
-    image = (image - lower) / (upper - lower)
+    img_min = tf.reduce_min(images)
+    img_max = tf.reduce_max(images)
 
     #add small value to prevent dividing by 0
-    image = image + 1e-7 
+    image = (images - img_min) / (img_max - img_min + 1e-7)
 
     #resize images to img_size for autoencoder input
     image = tf.image.resize(image[..., tf.newaxis], (img_size, img_size))
