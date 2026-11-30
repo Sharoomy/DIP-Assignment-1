@@ -68,7 +68,6 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
-print('Validation data:',val_df.describe().T)
 
 #impute and scale data
 X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
