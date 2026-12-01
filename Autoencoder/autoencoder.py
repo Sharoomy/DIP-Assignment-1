@@ -254,8 +254,9 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
     reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
     
-
+    
     #compare reconstructed cutout to actual
+    n_images = min(len(original_anomalies), 3)
     fig, axes = plt.subplots(3, n_images, figsize=(12, 10))
 
     for i in range(len(original_anomalies)):
@@ -284,8 +285,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         axes[2, i].axis('off')
 
 
-    plt.tight_layout(rect=[0, 0, 1, 0.95])
-
+    plt.tight_layout
     plt.savefig("gal_compare_autoencoder.png", dpi=200, bbox_inches='tight')
 
     #save anomalies in file
