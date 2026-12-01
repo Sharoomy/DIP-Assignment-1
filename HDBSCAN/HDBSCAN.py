@@ -379,3 +379,5 @@ plt.savefig("hdbscan_total_anomalies_density.png", dpi=200)
 #save anomalies to csv file
 assert len(ids) == len(ano_score) == len(labels)
 pd.DataFrame({"OBJECT_ID": ids, "score": ano_score, "cluster": labels}).to_csv("scores_hdbscan.csv", index=False)
+
+print("Code complete :)")
