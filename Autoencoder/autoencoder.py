@@ -284,9 +284,11 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         axes[2, i].axis('off')
 
     
-    plt.suptitle("Comparison of Images using Autoencoder")
-    plt.tight_layout()
-    plt.savefig("gal_compare_autoencoder.png", dpi=200)
+    plt.suptitle("Comparison of Images using Autoencoder", fontsize=16, y=1.02)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
+
+    plt.savefig("gal_compare_autoencoder.png", dpi=200, bbox_inches='tight')
 
     #save anomalies in file
     assert len(anomaly_ids) == len(anomaly_errors)
