@@ -161,7 +161,7 @@ for mcs in min_cluster_sizes:
             best_score = score
             best_params = {'min_cluster_size': mcs, 'min_samples': ms}
 
-print("\n--- Optimization Complete ---")
+
 print(f"Best Parameters Found: {best_params}")
 print(f"Best Silhouette Score: {best_score:.3f}")
 
