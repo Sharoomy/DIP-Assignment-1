@@ -272,8 +272,8 @@ plt.savefig("hdbscan_cluster_density.png", dpi=200)
 #set threshold for anomalies based on the top anomaly_frac fraction of scores
 threshold = np.quantile(scores, anomaly_frac)
 
-morph_cat_df_imputed["anomaly_score"] = -scores
-morph_cat_df_imputed["anomaly"] = np.where(scores < threshold, -1, 1)
+morph_cat_df_imputed["anomaly_score"] = scores
+morph_cat_df_imputed["anomaly"] = np.where(scores > threshold, -1, 1)
 
 print(morph_cat_df_imputed["anomaly"].value_counts())
 
