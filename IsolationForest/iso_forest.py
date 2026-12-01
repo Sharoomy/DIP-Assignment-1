@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 import shap
-
+####################################################
 #parameters
 n_imp_features = 10
 n_estimators = 100
@@ -27,6 +27,7 @@ anomaly_frac = 0.05
 n_explain = 500
 merger_threshold = 0.5
 
+####################################################
 #load data
 
 path = Path("/user/home/dl23921/ass1/DIP_2026")
@@ -104,6 +105,7 @@ for col in val_df.columns:
     except Exception as e:
         print(f"  Could not calculate numeric stats: {e}")
 
+####################################################
 #impute and scale data
 X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
 morph_cat_df_imputed = pd.DataFrame(X_imp, columns=morph_cat_df.columns, index=morph_cat_df.index)
@@ -159,6 +161,7 @@ plt.title(f'Top {n_imp_features} Features from PCA')
 plt.tight_layout()
 plt.savefig('pca_imp_feat.png', dpi=200)
 
+####################################################
 #select  most important original features
 top_features = feature_importance_df['Feature'].head(n_imp_features).tolist()
 
@@ -167,7 +170,7 @@ selected_indices = [list(morph_cat_df.columns).index(col)for col in top_features
 
 X_selected = X_scaled[:, selected_indices]
 
-
+####################################################
 #train isolation forest
 iso_forest = IsolationForest(contamination=anomaly_frac, 
                              n_estimators=n_estimators, 
@@ -176,6 +179,7 @@ iso_forest = IsolationForest(contamination=anomaly_frac,
 
 iso_forest.fit(X_selected)
 
+####################################################
 #calculate anomaly scores and predictions
 iso_decision_scores = iso_forest.decision_function(X_selected)
 anomaly_threshold = np.quantile(iso_decision_scores, anomaly_frac)
@@ -189,7 +193,7 @@ print('Total anomalies:', morph_cat_df_imputed["anomaly"].value_counts())
 normal = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == 1]
 anomalies = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == -1]
 
-
+####################################################
 #density plots of normal vs anomalous objects for every feature
 #filter features
 plot_cols = top_features + ["anomaly_score"]
@@ -236,7 +240,7 @@ for j in range(i + 1, len(axes)):
 plt.tight_layout()
 plt.savefig("anomaly_discriminatory_features.png", dpi=200)
 
-
+####################################################
 #valide using the val features
 
 #define anomaly score
@@ -281,6 +285,7 @@ for name, truth, l_mask in [("MAJOR_MERGER", is_merger, labelled_merger),
                             ("PECULIAR_YES", is_peculiar, labelled_peculiar)]:
     print(name, evaluate(flagged, truth, l_mask))
 
+####################################################
 #precision-at-k curve 
 
 print("\nPrecision-at-k Analysis")
@@ -294,6 +299,8 @@ for frac in [0.01, 0.02, 0.05, 0.10, 0.20]:
 
     print(f"Top {frac:>4.0%}    | {r['precision']:>10.2%} | {r['lift']:>10.2f}x")
 
+
+####################################################
 #use shap to determine what is counted as an anomaly
 order = np.argsort(-ano_score)
 cand = order[:n_explain]
@@ -325,12 +332,14 @@ print(candidates.head(n_imp_features).to_string(index=False))
 
 plt.close('all') 
 
+####################################################
 #plot shap summary plot
 shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
 plt.title("Feature Importance (SHAP Values)", fontsize=16, pad=20)
 plt.tight_layout()
 plt.savefig("isoforest_shap_summary.png", dpi=200)
 
+####################################################
 #save anomalies to csv file
 assert len(ids) == len(ano_score)
 pd.DataFrame({"OBJECT_ID": ids, "score": ano_score}).to_csv("scores_isoforest.csv", index=False)

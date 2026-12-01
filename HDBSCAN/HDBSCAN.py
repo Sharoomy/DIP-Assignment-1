@@ -314,8 +314,10 @@ for ax, col in zip(axes, top_features):
         x = np.linspace(lo, hi, 300)
 
         ax.plot(x,kde_norm(x),color="tab:green",label=f"Normal (N={len(normal[col].dropna()):,})")
+        ax.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
         ax.plot(x,kde_anom(x),color="tab:red",label=f"Anomaly (N={len(anomalies[col].dropna()):,})")
-        
+        ax.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
+
         ax.set_xlabel(col)
         ax.set_ylabel("Density")
         ax.legend(fontsize=8)
@@ -356,8 +358,10 @@ hi = np.concatenate([anomaly_scores, normal_scores]).max()
 
 x = np.linspace(lo, hi, 300)
 
-plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(normal_scores):,})")
-plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores):,})")
+plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(normal_scores.dropna()):,})")
+plt.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
+plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores.dropna()):,})")
+plt.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
 
 plt.axvline(threshold, color="black", linestyle="--", label="Anomaly threshold")
 
