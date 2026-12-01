@@ -184,11 +184,10 @@ iso_forest.fit(X_selected)
 iso_decision_scores = iso_forest.decision_function(X_selected)
 ####################################################
 #calculate anomaly scores and predictions
-
-anomaly_threshold = np.quantile(iso_decision_scores, anomaly_frac)
+threshold = np.quantile(iso_decision_scores, 1 - anomaly_frac)
 
 morph_cat_df_imputed["anomaly_score"] = -iso_decision_scores
-morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores < anomaly_threshold, -1, 1)
+morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores < threshold, -1, 1)
 
 print('Total anomalies:', morph_cat_df_imputed["anomaly"].value_counts())
 
@@ -202,9 +201,6 @@ ano_score = morph_cat_df_imputed["anomaly_score"].to_numpy()
 ####################################################
 #density plots of normal vs anomalous objects for every feature
 
-#visualise anomaly scores using density plot
-
-#density plots of normal vs anomalous objects for every feature
 n_cols = 4
 n_rows = int(np.ceil(n_imp_features / n_cols))         
 
@@ -252,56 +248,7 @@ plt.tight_layout(rect=[0, 0, 1, 0.95])
 plt.savefig("anomaly_density_iso_forest.png", dpi=200)
 
 ####################################################
-#visualise anomaly scores using density plot
 
-#density plots of normal vs anomalous objects for every feature
-n_cols = 4
-n_rows = int(np.ceil(n_imp_features / n_cols))         
-
-fig, axes = plt.subplots(n_rows, n_cols, figsize=(5 * n_cols, 4 * n_rows))
-axes = axes.flatten()
-
-for ax, col in zip(axes, top_features):
-    
-    data_norm = normal[col].dropna()
-    data_anom = anomalies[col].dropna()
-    
-    all_data = pd.concat([data_norm, data_anom])
-
-    if len(data_norm) > 1 and np.std(data_norm) > 0:
-
-        if len(data_anom) > 10000:
-            data_anom = np.random.choice(data_anom, 10000, replace=False)
-
-        kde_anom = gaussian_kde(data_anom)
-        kde_norm = gaussian_kde(data_norm)
-
-        lo = all_data.min()
-        hi = all_data.max()
-
-        x = np.linspace(lo, hi, 300)
-
-        ax.plot(x,kde_norm(x),color="tab:green",label=f"Normal (N={len(normal[col].dropna()):,})")
-        ax.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
-        ax.plot(x,kde_anom(x),color="tab:red",label=f"Anomaly (N={len(anomalies[col].dropna()):,})")
-        ax.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
-
-        ax.set_xlabel(col)
-        ax.set_ylabel("Density")
-        ax.legend(fontsize=8)
-    else:
-        ax.set_title(f"{col} (No Data)")
-
-#remove unused subplots
-for ax in axes[len(top_features):]:
-    ax.set_visible(False)
-
-fig.suptitle("Anomaly Density across Features", fontsize=16)
-
-plt.tight_layout(rect=[0, 0, 1, 0.95])
-plt.savefig("anomaly_density_hdbscan.png", dpi=200)
-
-####################################################
 #plot total anomaly scores for all objects
 
 plt.figure(figsize=(10, 6))
@@ -331,7 +278,7 @@ plt.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
 plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores):,})")
 plt.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
 
-plt.axvline(anomaly_threshold, color="black", linestyle="--", label="Anomaly threshold")
+plt.axvline(threshold, color="black", linestyle="--", label="Anomaly threshold")
 
 plt.xlabel("Anomaly Score")
 plt.ylabel("Density")
