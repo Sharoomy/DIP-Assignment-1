@@ -179,9 +179,11 @@ iso_forest = IsolationForest(contamination=anomaly_frac,
 
 iso_forest.fit(X_selected)
 
+#Extract decision function scores for all samples
+iso_decision_scores = iso_forest.decision_function(X_selected)
 ####################################################
 #calculate anomaly scores and predictions
-iso_decision_scores = iso_forest.decision_function(X_selected)
+
 anomaly_threshold = np.quantile(iso_decision_scores, anomaly_frac)
 
 morph_cat_df_imputed["anomaly_score"] = -iso_decision_scores
@@ -193,6 +195,9 @@ print('Total anomalies:', morph_cat_df_imputed["anomaly"].value_counts())
 normal = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == 1]
 anomalies = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == -1]
 
+#calculate anomaly scores
+morph_cat_df_imputed["anomaly_score"] = iso_decision_scores 
+ano_score = morph_cat_df_imputed["anomaly_score"].to_numpy()
 ####################################################
 #density plots of normal vs anomalous objects for every feature
 #filter features
