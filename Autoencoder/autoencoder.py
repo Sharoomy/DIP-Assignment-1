@@ -250,14 +250,13 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     #compare galaxies with reconstructed images for anomalies
 
-    #anomalies for first three most erroneos 
-    anomaly_indices = anomaly_indices[np.argsort(recon_errs[anomaly_indices])[::-1]]
+    #anomalies for three random anomalies
     original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
     reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
     
 
     #compare reconstructed cutout to actual
-    plt.figure(figsize=(12, 10))
+    fig, axes = plt.subplots(3, n_images, figsize=(12, 10))
 
     for i in range(len(original_anomalies)):
 
@@ -269,26 +268,24 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         pixel_error = pixel_error / (pixel_error.max() + 1e-8)
         
         #original image
-        plt.subplot(3, 3, i + 1)
-        plt.imshow(original_image, cmap='gray')
-        plt.title("Original")
-        plt.axis('off')
+        axes[0, i].imshow(original_image, cmap='gray')
+        axes[0, i].set_title("Original")
+        axes[0, i].axis('off')
 
         #reconstructed image
-        plt.subplot(3, 3, i + 4)
-        plt.imshow(reconstructed_image, cmap='gray')
-        plt.title("Reconstructed")
-        plt.axis('off')
+        axes[1, i].imshow(reconstructed_image, cmap='gray')
+        axes[1, i].set_title("Reconstructed")
+        axes[1, i].axis('off')
 
         #overlaid heatmap
-        plt.subplot(3, 3, i + 7)
-        plt.imshow(original_image, cmap='gray')
-        plt.imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
-        plt.title("Overlaid Heatmap")
-        plt.axis('off')
+        axes[2, i].imshow(original_image, cmap='gray')
+        axes[2, i].imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
+        axes[2, i].set_title("Overlaid Heatmap")
+        axes[2, i].axis('off')
 
-    plt.tight_layout()
+    
     plt.suptitle("Comparison of Images using Autoencoder")
+    plt.tight_layout()
     plt.savefig("gal_compare_autoencoder.png", dpi=200)
 
     #save anomalies in file
