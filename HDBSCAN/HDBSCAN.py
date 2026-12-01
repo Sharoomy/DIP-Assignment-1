@@ -127,7 +127,7 @@ X_selected = X_scaled[:, selected_indices]
 memory = Memory("hdbscan_cache", verbose=0)
 n_cores = int(os.environ.get("SLURM_CPUS_PER_TASK", len(os.sched_getaffinity(0))))
 
-best_score = -1
+best_score = -np.inf
 best_params = {'min_cluster_size': None, 'min_samples': None}
 results_log = []
 
@@ -137,7 +137,8 @@ for mcs in min_cluster_sizes:
         #run hdbscan
         clusterer = hdbscan.HDBSCAN(
             min_cluster_size=mcs, 
-            min_samples=ms, 
+            min_samples=ms,
+            gen_min_span_tree=True,
             memory=memory,
             core_dist_n_jobs=n_cores
         )
@@ -145,30 +146,26 @@ for mcs in min_cluster_sizes:
         
         #identify non noise points
         is_noise = (labels == -1)
-        non_noise_indices = np.where(~is_noise)[0]
         n_clusters = len(np.unique(labels[~is_noise]))
+        noise_frac = is_noise.mean()
 
-        #evaluate using silohoutte score
-        if n_clusters >= 2 and len(non_noise_indices) > 1:
+        #evaluate using dbvc
+        if n_clusters >= 2:
             try:
-                if len(non_noise_indices) > 100:
-                    idx = np.random.choice(non_noise_indices, size=min(1000, len(non_noise_indices)), replace=False)
-                else:
-                    idx = non_noise_indices
+                score = float(clusterer.relative_validity_)
 
-                if len(np.unique(labels[idx])) >= 2:
-                    score = silhouette_score(X_selected[idx], labels[idx])
-                else:
+                if not np.isfinite(score):
                     score = -1
-            except Exception:
-                score = -1 
+
+            except (ValueError, AttributeError):
+                score = -1
+
         else:
-            #score for finding no clusters
-            score = -1 
+            score = -1
         
         #store results
-        results_log.append({'mcs': mcs, 'ms': ms, 'score': score, 'n_clusters': n_clusters})
-        print(f"Tested: mcs={mcs}, ms={ms} | Clusters={n_clusters} | Silhouette={score:.3f}")
+        results_log.append({'mcs': mcs, 'ms': ms, 'score': score, 'n_clusters': n_clusters, 'noise_frac': noise_frac})
+        print(f"Tested: mcs={mcs}, ms={ms} | Clusters={n_clusters} | Noise={noise_frac:.1%} | DBCV={score:.3f}")
 
         #select best parameters
         if score > best_score:
@@ -177,7 +174,7 @@ for mcs in min_cluster_sizes:
 
 
 print(f"Best Parameters Found: {best_params}")
-print(f"Best Silhouette Score: {best_score:.3f}")
+print(f"Best DBCV Score: {best_score:.3f}")
 
 results_df = pd.DataFrame(results_log)
 results_df.to_csv("hdbscan_parameter_results.csv", index=False)
@@ -193,7 +190,7 @@ heatmap_data = results_df.pivot(
 plt.figure(figsize=(8, 6))
 
 plt.imshow(heatmap_data, cmap="viridis", aspect="auto")
-plt.colorbar(label="Silhouette Score")
+plt.colorbar(label="DBCV Score")
 
 plt.xticks(range(len(heatmap_data.columns)), heatmap_data.columns)
 plt.yticks(range(len(heatmap_data.index)),heatmap_data.index)
