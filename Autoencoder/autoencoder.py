@@ -283,8 +283,6 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         axes[2, i].set_title("Overlaid Heatmap")
         axes[2, i].axis('off')
 
-    
-    plt.suptitle("Comparison of Images using Autoencoder", fontsize=16, y=1.02)
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
 
