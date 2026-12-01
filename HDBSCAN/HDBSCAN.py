@@ -15,12 +15,18 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
+import os
+from joblib import Memory
+
+####################################################
+
 #settings
 min_cluster_sizes = [10, 50, 100, 200, 300, 500]
 min_samples = [5, 10, 20]
 anomaly_frac = 0.05
 n_imp_features = 10
 
+####################################################
 #load data
 path = Path("/user/home/dl23921/ass1/DIP_2026")
 morph_cat = "EUC_MER_FINAL-MORPH-CAT_TILE102159484-AE979F_20241026T003045.182961Z_00.00.fits"
@@ -56,6 +62,7 @@ physical_features = [
     if col not in metadata_features and col not in val_features
 ]
 
+####################################################
 #clean the data
 morph_cat_df = pd.DataFrame( {f: np.asarray(morph_cat_table[f], dtype=float) for f in physical_features})
 morph_cat_df = morph_cat_df.replace([np.inf, -np.inf], np.nan)
@@ -75,6 +82,7 @@ X_imp = SimpleImputer(strategy="median").fit_transform(morph_cat_df)
 morph_cat_df_imputed = pd.DataFrame(X_imp, columns=morph_cat_df.columns, index=morph_cat_df.index)
 X_scaled = StandardScaler().fit_transform(X_imp)
 
+####################################################
 #run pca to select top features 
 pca_model = PCA(n_components=0.95)
 X_pca = pca_model.fit_transform(X_scaled)
@@ -112,7 +120,12 @@ selected_indices = [list(morph_cat_df.columns).index(col)for col in top_features
 
 X_selected = X_scaled[:, selected_indices]
 
+####################################################
 #grid search for hdbscan evaluation using a scoring system based on silhouette score
+
+#implement memory to save computation time
+memory = Memory("hdbscan_cache", verbose=0)
+n_cores = int(os.environ.get("SLURM_CPUS_PER_TASK", len(os.sched_getaffinity(0))))
 
 best_score = -1
 best_params = {'min_cluster_size': None, 'min_samples': None}
@@ -125,7 +138,8 @@ for mcs in min_cluster_sizes:
         clusterer = hdbscan.HDBSCAN(
             min_cluster_size=mcs, 
             min_samples=ms, 
-            prediction_data=True
+            memory=memory,
+            core_dist_n_jobs=n_cores
         )
         labels = clusterer.fit_predict(X_selected)
         
@@ -202,11 +216,14 @@ for i in range(len(heatmap_data.index)):
 plt.tight_layout()
 plt.savefig("hdbscan_parameter_heatmap.png", dpi=200)
 
+####################################################
 #train hdbscan use best parameters
 
 clusterer = hdbscan.HDBSCAN(
     min_cluster_size=best_params['min_cluster_size'], 
     min_samples=best_params['min_samples'], 
+    memory=memory,
+    core_dist_n_jobs=n_cores,
     prediction_data=True)
 
 labels = clusterer.fit_predict(X_selected)
@@ -221,7 +238,7 @@ print(f"\nClusters: {n_clusters}")
 print(f"Noise points: {is_noise.sum():,} ({is_noise.mean():.1%})")
 print("Largest groups (-1 = noise):")
 
-
+####################################################
 #desnity plot for each feature across each cluster
 
 n_cols = 3 
@@ -240,7 +257,7 @@ for j, (ax, feat) in enumerate(zip(axes, top_features)):
     for cluster in groups:
         data = col[labels == cluster]
         name = "noise" if cluster == -1 else f"Cluster {cluster}"
-        ax.hist(data, bins=bins, density=True, lw=1.5,label=f"{name} (N={len(data):,})")
+        ax.hist(data, bins=bins, histtype="step", density=True, lw=1.5,label=f"{name} (N={len(data):,})")
 
     ax.set_xlabel(f"{feat} (z-score)")
     ax.set_ylabel("Density")
@@ -253,7 +270,7 @@ plt.title("Density For Each Feature Across Clusters")
 plt.tight_layout()
 plt.savefig("hdbscan_cluster_density.png", dpi=200)
 
-
+####################################################
 #set threshold for anomalies based on the top anomaly_frac fraction of scores
 threshold = pd.Series(scores).quantile(1 - anomaly_frac)
 morph_cat_df_imputed["anomaly"] = np.where(scores > threshold, -1, 1)
@@ -268,6 +285,7 @@ anomalies = morph_cat_df[morph_cat_df_imputed["anomaly"] == -1]
 morph_cat_df_imputed["anomaly_score"] = scores 
 ano_score = morph_cat_df_imputed["anomaly_score"].to_numpy()
 
+####################################################
 #visualise anomaly scores using density plot
 
 #density plots of normal vs anomalous objects for every feature
@@ -292,7 +310,7 @@ for ax, col in zip(axes, top_features):
 
         bins = np.linspace(lo, hi, 80)
 
-        ax.hist(data_norm, bins=bins, density=True, alpha=0.5,
+        ax.hist(data_norm, bins=bins, histtype="step", density=True, alpha=0.5,
                 color="tab:green", label=f"Normal (N={len(data_norm):,})")
         ax.hist(data_anom, bins=bins, density=True, alpha=0.5,
                 color="tab:red", label=f"Anomaly (N={len(data_anom):,})")
@@ -307,6 +325,7 @@ plt.title("Anomaly density across each Feature")
 plt.tight_layout()
 plt.savefig("anomaly_density_hdbscan.png", dpi=200)
 
+####################################################
 #save anomalies to csv file
 assert len(ids) == len(ano_score) == len(labels)
 pd.DataFrame({"OBJECT_ID": ids, "score": ano_score, "cluster": labels}).to_csv("scores_hdbscan.csv", index=False)
