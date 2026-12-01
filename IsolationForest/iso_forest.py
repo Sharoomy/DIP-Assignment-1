@@ -181,13 +181,13 @@ iso_forest = IsolationForest(contamination=anomaly_frac,
 iso_forest.fit(X_selected)
 
 #Extract decision function scores for all samples
-iso_decision_scores = iso_forest.decision_function(X_selected)
+iso_decision_scores = -iso_forest.decision_function(X_selected)
 ####################################################
 #calculate anomaly scores and predictions
 threshold = np.quantile(iso_decision_scores, 1 - anomaly_frac)
 
 morph_cat_df_imputed["anomaly_score"] = -iso_decision_scores
-morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores < threshold, -1, 1)
+morph_cat_df_imputed["anomaly"] = np.where(iso_decision_scores > threshold, -1, 1)
 
 print('Total anomalies:', morph_cat_df_imputed["anomaly"].value_counts())
 
@@ -293,10 +293,6 @@ plt.savefig("isolation_forest_total_anomalies_density.png", dpi=200)
 ####################################################
 #valide using the val features
 
-#define anomaly score
-ano_score = -morph_cat_df_imputed["anomaly_score"].to_numpy()
-flagged = morph_cat_df_imputed["anomaly"].to_numpy() == -1
-
 #threshold merger and perculiar score
 is_merger = (val_df["MAJOR_MERGER"] > merger_threshold).to_numpy()
 is_peculiar = (val_df["PECULIAR_YES"] > merger_threshold).to_numpy()
@@ -333,7 +329,7 @@ def evaluate(flagged, truth, labelled_mask):
 print(f"\nMerger base rate: {is_merger.mean():.2%}") # Use the actual mean of the truth
 for name, truth, l_mask in [("MAJOR_MERGER", is_merger, labelled_merger), 
                             ("PECULIAR_YES", is_peculiar, labelled_peculiar)]:
-    print(name, evaluate(flagged, truth, l_mask))
+    print(name, evaluate(anomalies, truth, l_mask))
 
 ####################################################
 #precision-at-k curve 
