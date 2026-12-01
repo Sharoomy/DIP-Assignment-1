@@ -28,6 +28,7 @@ morph_cat = "EUC_MER_FINAL-MORPH-CAT_TILE102159484-AE979F_20241026T003045.182961
 with fits.open(path / morph_cat) as hdul:
     morph_cat_table = Table(hdul[1].data)
 
+#extract ids
 ids = np.asarray(morph_cat_table["OBJECT_ID"]).astype(np.int64)
 
 #validation features
@@ -111,7 +112,7 @@ selected_indices = [list(morph_cat_df.columns).index(col)for col in top_features
 
 X_selected = X_scaled[:, selected_indices]
 
-#grid search for hdbscan evaluation
+#grid search for hdbscan evaluation using a scoring system based on silhouette score
 
 best_score = -1
 best_params = {'min_cluster_size': None, 'min_samples': None}
@@ -253,7 +254,7 @@ plt.tight_layout()
 plt.savefig("hdbscan_cluster_density.png", dpi=200)
 
 
-#
+#set threshold for anomalies based on the top anomaly_frac fraction of scores
 threshold = pd.Series(scores).quantile(1 - anomaly_frac)
 morph_cat_df_imputed["anomaly"] = np.where(scores > threshold, -1, 1)
 
