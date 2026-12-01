@@ -358,9 +358,9 @@ hi = np.concatenate([anomaly_scores, normal_scores]).max()
 
 x = np.linspace(lo, hi, 300)
 
-plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(normal_scores.dropna()):,})")
+plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(normal_scores):,})")
 plt.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
-plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores.dropna()):,})")
+plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores):,})")
 plt.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
 
 plt.axvline(threshold, color="black", linestyle="--", label="Anomaly threshold")
