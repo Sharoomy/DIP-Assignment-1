@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
+from scipy.stats import gaussian_kde
 
 import os
 from joblib import Memory
@@ -238,7 +239,7 @@ print("Largest groups (-1 = noise):")
 ####################################################
 #desnity plot for each feature across each cluster
 
-n_cols = 3 
+n_cols = 4
 n_rows = int(np.ceil(n_imp_features / n_cols))
 
 groups = labels_s.value_counts().index[:6]            
@@ -286,8 +287,10 @@ ano_score = morph_cat_df_imputed["anomaly_score"].to_numpy()
 #visualise anomaly scores using density plot
 
 #density plots of normal vs anomalous objects for every feature
+n_cols = 4
+n_rows = int(np.ceil(n_imp_features / n_cols))         
 
-fig, axes = plt.subplots(2, (n_imp_features//2), figsize=(16, 9))
+fig, axes = plt.subplots(n_rows, n_cols, figsize=(5 * n_cols, 4 * n_rows))
 axes = axes.flatten()
 
 for ax, col in zip(axes, top_features):
@@ -296,21 +299,22 @@ for ax, col in zip(axes, top_features):
     data_anom = anomalies[col].dropna()
     
     all_data = pd.concat([data_norm, data_anom])
-    if len(all_data) > 0:
+
+    if len(data_norm) > 1 and np.std(data_norm) > 0:
+
+        if len(data_anom) > 10000:
+            data_anom = np.random.choice(data_anom, 10000, replace=False)
+
+        kde_anom = gaussian_kde(data_anom)
+        kde_norm = gaussian_kde(data_norm)
+
         lo = all_data.min()
         hi = all_data.max()
 
-        print(f"Feature: {col}")
-        print(f"    Normal range: {normal[col].min():.2f} to {normal[col].max():.2f}")
-        print(f"    Anomaly range: {anomalies[col].min():.2f} to {anomalies[col].max():.2f}")
-        print(f"    Plotting bins: {lo:.2f} to {hi:.2f}")
+        x = np.linspace(lo, hi, 300)
 
-        bins = np.linspace(lo, hi, 80)
-
-        ax.hist(data_norm, bins=bins, histtype="step", density=True, alpha=0.5,
-                color="tab:green", label=f"Normal (N={len(data_norm):,})")
-        ax.hist(data_anom, bins=bins, density=True, alpha=0.5,
-                color="tab:red", label=f"Anomaly (N={len(data_anom):,})")
+        ax.plot(x,kde_norm(x),color="tab:green",label=f"Normal (N={len(normal[col].dropna()):,})")
+        ax.plot(x,kde_anom(x),color="tab:red",label=f"Anomaly (N={len(anomalies[col].dropna()):,})")
         
         ax.set_xlabel(col)
         ax.set_ylabel("Density")
@@ -318,9 +322,54 @@ for ax, col in zip(axes, top_features):
     else:
         ax.set_title(f"{col} (No Data)")
 
-plt.title("Anomaly density across each Feature")
-plt.tight_layout()
+#remove unused subplots
+for ax in axes[len(top_features):]:
+    ax.set_visible(False)
+
+fig.suptitle("Anomaly Density across Features", fontsize=16)
+
+plt.tight_layout(rect=[0, 0, 1, 0.95])
 plt.savefig("anomaly_density_hdbscan.png", dpi=200)
+
+####################################################
+#plot total anomaly scores for all objects
+
+plt.figure(figsize=(10, 6))
+
+anomaly_labels = morph_cat_df_imputed["anomaly"].to_numpy()
+
+normal_scores = ano_score[anomaly_labels == 1]
+anomaly_scores = ano_score[anomaly_labels == -1]
+
+#sample data to reduce computation time
+if len(normal_scores) > 10000:
+    normal_scores = np.random.choice(normal_scores, 10000, replace=False)
+
+if len(anomaly_scores) > 10000:
+    anomaly_scores = np.random.choice(anomaly_scores, 10000, replace=False)
+
+kde_anom = gaussian_kde(anomaly_scores)
+kde_norm = gaussian_kde(normal_scores)
+
+lo = np.concatenate([anomaly_scores, normal_scores]).min()
+hi = np.concatenate([anomaly_scores, normal_scores]).max()
+
+x = np.linspace(lo, hi, 300)
+
+plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(normal_scores):,})")
+plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(anomaly_scores):,})")
+
+plt.axvline(threshold, color="black", linestyle="--", label="Anomaly threshold")
+
+plt.xlabel("Anomaly Score")
+plt.ylabel("Density")
+plt.title("Anomaly Density for HDBSCAN")
+
+plt.legend()
+plt.tight_layout()
+
+plt.savefig("hdbscan_total_anomalies_density.png", dpi=200)
+
 
 ####################################################
 #save anomalies to csv file
