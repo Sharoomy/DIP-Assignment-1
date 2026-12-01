@@ -75,21 +75,22 @@ val_df = pd.DataFrame(
     index=morph_cat_df.index,
 )
 
-#convert true/false into binar
+#convert true/false into binary
 def convert_to_binary(series):
     s = series.astype(str).str.lower().str.strip()
     return s.map({'true': 1.0, 'yes': 1.0, '1': 1.0, '1.0': 1.0, 
                   'false': 0.0, 'no': 0.0, '0': 0.0, '0.0': 0.0}).fillna(0.0)
 
-#convert validation collumns
+#convert validation columns
 val_df["MAJOR_MERGER"] = convert_to_binary(val_df["MAJOR_MERGER"])
 val_df["PECULIAR_YES"] = convert_to_binary(val_df["PECULIAR_YES"])
 
+#check values of validation features
 print("\nValidation data:")
 for col in val_df.columns:
     print(f"\nFeature: {col}")
     try:
-        #convert to numerica
+        #convert to numerical
         numeric_col = pd.to_numeric(val_df[col], errors='coerce')
         
         if numeric_col.notna().sum() > 0:
@@ -189,18 +190,8 @@ normal = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == 1]
 anomalies = morph_cat_df_imputed[morph_cat_df_imputed["anomaly"] == -1]
 
 
-#visualise anomaly scores using density plot
-
 #density plots of normal vs anomalous objects for every feature
-
 #filter features
-significant_features = []
-for col in top_features:
-    diff = np.abs(normal[col].mean() - anomalies[col].mean())
-    combined_std = np.std(morph_cat_df[col])
-    if diff > (0.5 * combined_std):
-        significant_features.append(col)
-
 plot_cols = top_features + ["anomaly_score"]
 
 n_cols = 3 
@@ -264,7 +255,7 @@ def top_mask(score_array, fraction):
     cutoff = np.quantile(score_array, 1 - fraction)
     return score_array >= cutoff
 
-#comapres anomalies
+#compares anomalies
 def evaluate(flagged, truth, labelled_mask):
     f = flagged & labelled_mask
     t = truth & labelled_mask
@@ -292,7 +283,7 @@ for name, truth, l_mask in [("MAJOR_MERGER", is_merger, labelled_merger),
 
 #precision-at-k curve 
 
-print("\n--- Precision-at-k Analysis (Merger) ---")
+print("\nPrecision-at-k Analysis")
 print(f"{'Flagged %':<12} | {'Precision':<12} | {'Lift':<10}")
 print("-" * 40)
 
@@ -309,8 +300,6 @@ cand = order[:n_explain]
 
 explainer = shap.TreeExplainer(iso_forest)
 sv = explainer.shap_values(X_selected[cand])
-
-#make sure negative shap 
 
 #use random sample for large spread of score
 rng = np.random.default_rng(ran_state)
@@ -336,6 +325,7 @@ print(candidates.head(n_imp_features).to_string(index=False))
 
 plt.close('all') 
 
+#plot shap summary plot
 shap.summary_plot(sv, X_selected[cand], feature_names=top_features, show=False)
 plt.title("Feature Importance (SHAP Values)", fontsize=16, pad=20)
 plt.tight_layout()
