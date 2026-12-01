@@ -25,7 +25,6 @@ batch_size = 32
 img_size = 28
 
 #load data
-
 path = Path("/user/home/dl23921/ass1/DIP_2026")
 cutout_cat = "EUC_MER_FINAL-CUTOUTS-CAT_TILE102159484-73BCF1_20241025T145359.184204Z_00.00.fits"
 
@@ -136,6 +135,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     sample_pixels = np.concatenate(sample_images)
 
+    #get normalisation limits from samples
     lower = np.percentile(sample_pixels, 1)
     upper = np.percentile(sample_pixels, 99)
 
@@ -161,7 +161,6 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     )
 
     #preprocess datasets (shuffle training data)
-    
     x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
                       .map(lambda image, galaxy_id: (image, image)) \
                       .shuffle(500).batch(batch_size).prefetch(tf.data.AUTOTUNE)
@@ -170,12 +169,12 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
                       .map(lambda image, galaxy_id: (image, image)) \
                       .batch(batch_size).prefetch(tf.data.AUTOTUNE)
 
+    #keeps galaxy ids for anomaly detection
     x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
                         .batch(batch_size).prefetch(tf.data.AUTOTUNE)
     
     #train autoencoder
     autoencoder = SimpleAutoencoder(latent_dimensions)
-
     autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
 
     history = autoencoder.fit(
@@ -252,7 +251,6 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     #compare galaxies with reconstructed images for anomalies
 
     #anomalies for first three most erroneos 
-
     anomaly_indices = anomaly_indices[np.argsort(recon_errs[anomaly_indices])[::-1]]
     original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
     reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
