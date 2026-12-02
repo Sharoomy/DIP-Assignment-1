@@ -93,7 +93,26 @@ def normalise_images(images, galaxy_id):
     image = tf.image.resize(image[..., tf.newaxis], (img_size, img_size))
 
     return image, galaxy_id
+####################################################
+#generate cutouts and save into array for later
+all_images = []
+all_ids = []
 
+with fits.open(path / vis_mosaic, memmap=True) as hdul:
+    mosaic_img = hdul[0].data
+    wcs = WCS(hdul[0].header)
+
+    for image, galaxy_id in gal_img_gen( mosaic_img, wcs,cutout_table ):
+
+        image, galaxy_id = normalise_images(image,galaxy_id)
+
+        all_images.append(image.numpy())
+        all_ids.append(galaxy_id)
+
+cached_images = np.asarray( all_images,dtype=np.float32)
+cached_ids = np.asarray(all_ids,dtype=np.int64)
+
+print("cached images shape:", cached_images.shape)
 ####################################################
 #make autoencoder model
 class CNNAutoencoder(Model):
@@ -120,7 +139,7 @@ class CNNAutoencoder(Model):
         self.decoder = tf.keras.Sequential([
 
             layers.Input(shape=(latent_dimensions,)),
-            layers.Dense(np.prod(self.decoder_shape), activation='relu'),
+            layers.Dense(int(np.prod(self.decoder_shape)), activation='relu'),
             layers.Reshape(self.decoder_shape),
 
             layers.Conv2D(16, (3, 3), activation='relu', padding='same'),
@@ -136,98 +155,71 @@ class CNNAutoencoder(Model):
         encoded = self.encoder(input_data)
         decoded = self.decoder(encoded)
         return decoded
-    
-####################################################
-#open the mosaic tile and keep open for all future processing
-with fits.open(path / vis_mosaic, memmap=True) as hdul:
-    mosaic_img = hdul[0].data
-    wcs = WCS(hdul[0].header)
-
-    print(f"Mosaic image shape: {mosaic_img.shape}")
-
-    #estimate normalisation from a sample of images
-    sample_images = []
-
-    for i, (image, galaxy_id) in enumerate(
-    gal_img_gen(mosaic_img, wcs, cutout_table)
-    ):
-
-        if i >= 200:
-            break
-
-        sample_images.append(image.ravel())
-
-    if len(sample_images) == 0:
-        raise ValueError("No cutouts found")
-
-    sample_pixels = np.concatenate(sample_images)
-
-    #get normalisation limits from samples
-    lower = np.percentile(sample_pixels, 1)
-    upper = np.percentile(sample_pixels, 99)
-
-    if upper <= lower:
-        raise ValueError("Normalisaton limits not valid")
-
-    print("Normalisation lower limit:", lower)
-    print("Normalisation upper limit:", upper)
 
 ####################################################
-    #create train and test datasets
-    output_signature = (
-        tf.TensorSpec(shape=(cutout_size, cutout_size), dtype=tf.float32),
-        tf.TensorSpec(shape=(), dtype=tf.int64)
-    )
+indices = np.arange(len(cached_images))
 
-    #get images from generator 
-    train_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="train"),
-                                                  output_signature=output_signature)
+train_mask = indices % 5 != 0
+test_mask = indices % 5 == 0
 
-    test_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="test"),
-                                                output_signature=output_signature)
-    
+train_images = cached_images[train_mask]
+test_images = cached_images[test_mask]
+
+test_ids = cached_ids[test_mask]
+#######################################
+#preprocess datasets (shuffle training data)
+
+x_train = (
+    tf.data.Dataset
+    .from_tensor_slices((train_images, train_images))
+    .shuffle(500)
+    .batch(batch_size)
+    .prefetch(tf.data.AUTOTUNE)
+)
+x_val = (
+    tf.data.Dataset
+    .from_tensor_slices((test_images, test_images))
+    .batch(batch_size)
+    .prefetch(tf.data.AUTOTUNE)
+)
+
+#keeps galaxy ids for anomaly detection
+x_test = (
+    tf.data.Dataset
+    .from_tensor_slices((test_images, test_ids))
+    .batch(batch_size)
+    .prefetch(tf.data.AUTOTUNE)
+   
+)
+
 ####################################################
-    #preprocess datasets (shuffle training data)
-    x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
-                      .map(lambda image, galaxy_id: (image, image)) \
-                      .shuffle(500).batch(batch_size).prefetch(tf.data.AUTOTUNE)
-    
-    x_val = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
-                      .map(lambda image, galaxy_id: (image, image)) \
-                      .batch(batch_size).prefetch(tf.data.AUTOTUNE).cache()
+#train autoencoder
+autoencoder = CNNAutoencoder(latent_dimensions, img_size)
+autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
 
-    #keeps galaxy ids for anomaly detection
-    x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
-                        .batch(batch_size).prefetch(tf.data.AUTOTUNE).cache()
-
-####################################################
-    #train autoencoder
-    autoencoder = CNNAutoencoder(latent_dimensions, img_size)
-    autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
-
-    history = autoencoder.fit(
+history = autoencoder.fit(
         x_train,
         epochs=epochs,
         validation_data=x_val
     )
 
 ####################################################
-    #calculate reconstruction error for anomaly detection
-    recon_errs = []
-    og_imgs = []
-    recon_imgs = []
-    test_ids = []
+#calculate reconstruction error for anomaly detection
+recon_errs = []
+og_imgs = []
+recon_imgs = []
+test_ids = []
 
-    for images, targets in x_test:
+for images, targets in x_test:
 
-        #reconstructed images
-        reconstructed = autoencoder(images, training=False)
-        errors = tf.reduce_mean(tf.square(images - reconstructed),axis=(1, 2, 3))
+    #reconstructed images
+    reconstructed = autoencoder(images, training=False)
+    errors = tf.reduce_mean(tf.square(images - reconstructed),axis=(1, 2, 3))
 
-        recon_errs.extend(errors.numpy())
-        og_imgs.extend(images.numpy())
-        recon_imgs.extend(reconstructed.numpy())
-        test_ids.extend(targets.numpy())
+    recon_errs.extend(errors.numpy())
+    og_imgs.extend(images.numpy())
+    recon_imgs.extend(reconstructed.numpy())
+    test_ids.extend(targets.numpy())
 
 #convert to array
 recon_errs = np.array(recon_errs)
@@ -303,8 +295,11 @@ plt.savefig("anomaly_density_autoencoder.png", dpi=200)
 #compare galaxies with reconstructed images for anomalies
 
 #anomalies for three random anomalies
-original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
-reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
+rng = np.random.default_rng(22)
+chosen = rng.choice(anomaly_indices, size=min(3, len(anomaly_indices)), replace=False)
+
+original_anomalies = [og_imgs[i] for i in chosen]
+reconstructed_anomalies = [recon_imgs[i] for i in chosen]
     
     
 #compare reconstructed cutout to actual
@@ -322,7 +317,7 @@ for i in range(len(original_anomalies)):
         
     #original image
     axes[0, i].imshow(original_image, cmap='gray')
-    axes[0, i].set_title("Original")
+    axes[0, i].set_title(f"ID {test_ids[chosen[i]]}\nerror={recon_errs[chosen[i]]:.4f}")
     axes[0, i].axis('off')
 
     #reconstructed image
