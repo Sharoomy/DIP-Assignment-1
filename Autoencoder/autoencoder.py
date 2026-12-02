@@ -95,22 +95,24 @@ def normalise_images(images, galaxy_id):
     return image, galaxy_id
 ####################################################
 #generate cutouts and save into array for later
-all_images = []
-all_ids = []
+cached_images = np.empty((len(cutout_table), img_size, img_size, 1), dtype=np.float32)
+cached_ids = np.empty(len(cutout_table), dtype=np.int64)
+n_cutouts = 0
 
 with fits.open(path / vis_mosaic, memmap=True) as hdul:
     mosaic_img = hdul[0].data
     wcs = WCS(hdul[0].header)
 
-    for image, galaxy_id in gal_img_gen( mosaic_img, wcs,cutout_table ):
+    for image, galaxy_id in gal_img_gen(mosaic_img, wcs, cutout_table):
 
-        image, galaxy_id = normalise_images(image,galaxy_id)
+        image, galaxy_id = normalise_images(image, galaxy_id)
 
-        all_images.append(image.numpy())
-        all_ids.append(galaxy_id)
+        cached_images[n_cutouts] = image.numpy()
+        cached_ids[n_cutouts] = galaxy_id
+        n_cutouts += 1
 
-cached_images = np.asarray( all_images,dtype=np.float32)
-cached_ids = np.asarray(all_ids,dtype=np.int64)
+cached_images = cached_images[:n_cutouts]
+cached_ids = cached_ids[:n_cutouts]
 
 print("cached images shape:", cached_images.shape)
 ####################################################
@@ -164,14 +166,16 @@ test_mask = indices % 5 == 0
 
 train_images = cached_images[train_mask]
 test_images = cached_images[test_mask]
-
 test_ids = cached_ids[test_mask]
+
+del cached_images, cached_ids
 #######################################
 #preprocess datasets (shuffle training data)
 
 x_train = (
     tf.data.Dataset
     .from_tensor_slices((train_images, train_images))
+    .map(lambda image: (image, image))
     .shuffle(500)
     .batch(batch_size)
     .prefetch(tf.data.AUTOTUNE)
@@ -179,6 +183,7 @@ x_train = (
 x_val = (
     tf.data.Dataset
     .from_tensor_slices((test_images, test_images))
+    .map(lambda image: (image, image))
     .batch(batch_size)
     .prefetch(tf.data.AUTOTUNE)
 )
@@ -192,6 +197,7 @@ x_test = (
    
 )
 
+del train_images
 ####################################################
 #train autoencoder
 autoencoder = CNNAutoencoder(latent_dimensions, img_size)
