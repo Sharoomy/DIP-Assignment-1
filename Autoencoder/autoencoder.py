@@ -2,6 +2,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
+from scipy.stats import gaussian_kde
 
 import tensorflow as tf
 from tensorflow.keras import layers, losses
@@ -17,13 +18,16 @@ from astropy.nddata.utils import NoOverlapError
 from astropy.coordinates import SkyCoord
 import astropy.units as u
 
+####################################################
 #settings
 cutout_size = 64
 latent_dimensions = 64
 epochs = 5
 batch_size = 32
 img_size = 28
+anomaly_frac = 0.05
 
+####################################################
 #load data
 path = Path("/user/home/dl23921/ass1/DIP_2026")
 cutout_cat = "EUC_MER_FINAL-CUTOUTS-CAT_TILE102159484-73BCF1_20241025T145359.184204Z_00.00.fits"
@@ -34,7 +38,7 @@ with fits.open(path / cutout_cat) as hdul:
 #load visual mosaic
 vis_mosaic = "EUC_MER_BGSUB-MOSAIC-VIS_TILE102159484-116033_20241025T015934.885975Z_00.00.fits"
 
-
+####################################################
 #make cutouts of galaxies from mosaic image using info from galaxy cutouts catalog
 def gal_img_gen(mosaic_img, wcs, cutout_table, split=None):
 
@@ -75,6 +79,7 @@ def gal_img_gen(mosaic_img, wcs, cutout_table, split=None):
 
             yield image, np.int64(row['OBJECT_ID'])
 
+####################################################
 #resize the images for processing
 def normalise_images(images, galaxy_id):
 
@@ -89,28 +94,50 @@ def normalise_images(images, galaxy_id):
 
     return image, galaxy_id
 
+####################################################
 #make autoencoder model
-class SimpleAutoencoder(Model):
+class CNNAutoencoder(Model):
 
-    def __init__(self, latent_dimensions):
-        super(SimpleAutoencoder, self).__init__()
+    def __init__(self, latent_dimensions, img_size):
+        super(CNNAutoencoder, self).__init__()
+        self.img_size = img_size
 
         self.encoder = tf.keras.Sequential([
             layers.Input(shape=(img_size, img_size, 1)),
+            
+            layers.Conv2D(32, (3, 3), activation='relu', padding='same'),
+            layers.MaxPooling2D((2, 2), padding='same'),
+
+            layers.Conv2D(16, (3, 3), activation='relu', padding='same'),
+            layers.MaxPooling2D((2, 2), padding='same'),
+            
             layers.Flatten(),
-            layers.Dense(latent_dimensions, activation='relu'),
+            layers.Dense(latent_dimensions, activation='relu')
         ])
 
+        self.decoder_shape = (img_size // 4, img_size // 4, 16)
+
         self.decoder = tf.keras.Sequential([
-            layers.Dense(img_size * img_size, activation='sigmoid'),
-            layers.Reshape((img_size, img_size, 1))
+
+            layers.Input(shape=(latent_dimensions,)),
+            layers.Dense(np.prod(self.decoder_shape), activation='relu'),
+            layers.Reshape(self.decoder_shape),
+
+            layers.Conv2D(16, (3, 3), activation='relu', padding='same'),
+            layers.UpSampling2D((2, 2)),
+
+            layers.Conv2D(32, (3, 3), activation='relu', padding='same'),
+            layers.UpSampling2D((2, 2)),
+
+            layers.Conv2D(1, (3, 3), activation='sigmoid', padding='same')
         ])
 
     def call(self, input_data):
         encoded = self.encoder(input_data)
         decoded = self.decoder(encoded)
         return decoded
-
+    
+####################################################
 #open the mosaic tile and keep open for all future processing
 with fits.open(path / vis_mosaic, memmap=True) as hdul:
     mosaic_img = hdul[0].data
@@ -145,6 +172,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     print("Normalisation lower limit:", lower)
     print("Normalisation upper limit:", upper)
 
+####################################################
     #create train and test datasets
     output_signature = (
         tf.TensorSpec(shape=(cutout_size, cutout_size), dtype=tf.float32),
@@ -153,28 +181,28 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
 
     #get images from generator 
     train_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="train"),
-                                                  output_signature=output_signature
-)
+                                                  output_signature=output_signature)
 
     test_images = tf.data.Dataset.from_generator(lambda: gal_img_gen(mosaic_img, wcs, cutout_table, split="test"),
-                                                output_signature=output_signature
-    )
-
+                                                output_signature=output_signature)
+    
+####################################################
     #preprocess datasets (shuffle training data)
-    x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
+    x_train = train_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
                       .map(lambda image, galaxy_id: (image, image)) \
                       .shuffle(500).batch(batch_size).prefetch(tf.data.AUTOTUNE)
     
-    x_val = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
+    x_val = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
                       .map(lambda image, galaxy_id: (image, image)) \
-                      .batch(batch_size).prefetch(tf.data.AUTOTUNE)
+                      .batch(batch_size).prefetch(tf.data.AUTOTUNE).cache()
 
     #keeps galaxy ids for anomaly detection
-    x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE) \
-                        .batch(batch_size).prefetch(tf.data.AUTOTUNE)
-    
+    x_test = test_images.map(normalise_images, num_parallel_calls=tf.data.AUTOTUNE).cache() \
+                        .batch(batch_size).prefetch(tf.data.AUTOTUNE).cache()
+
+####################################################
     #train autoencoder
-    autoencoder = SimpleAutoencoder(latent_dimensions)
+    autoencoder = CNNAutoencoder(latent_dimensions, img_size)
     autoencoder.compile(optimizer='adam', loss=losses.MeanSquaredError())
 
     history = autoencoder.fit(
@@ -183,6 +211,7 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
         validation_data=x_val
     )
 
+####################################################
     #calculate reconstruction error for anomaly detection
     recon_errs = []
     og_imgs = []
@@ -192,102 +221,126 @@ with fits.open(path / vis_mosaic, memmap=True) as hdul:
     for images, targets in x_test:
 
         #reconstructed images
-        reconstructed = autoencoder.predict(images, verbose=0)
+        reconstructed = autoencoder(images, training=False)
         errors = tf.reduce_mean(tf.square(images - reconstructed),axis=(1, 2, 3))
 
         recon_errs.extend(errors.numpy())
         og_imgs.extend(images.numpy())
-        recon_imgs.extend(reconstructed)
+        recon_imgs.extend(reconstructed.numpy())
         test_ids.extend(targets.numpy())
 
-    #convert to array
-    recon_errs = np.array(recon_errs)
-    test_ids = np.array(test_ids)
+#convert to array
+recon_errs = np.array(recon_errs)
+test_ids = np.array(test_ids)
 
-    print("Reconstruction errors shape:", recon_errs.shape)
+print("Reconstruction errors shape:", recon_errs.shape)
+
+####################################################
+#visualise reconstruction error
+plt.figure(figsize=(10, 5))
+
+plt.hist(recon_errs, density=True, color = 'm', bins=50)
+
+plt.xlabel("Reconstruction error")
+plt.ylabel("Density")
+plt.title("Galaxy Reconstruction Errors")
+
+plt.savefig("recon_error_autoencoder.png", dpi=200)
+
+####################################################
+#identify anomalies based on reconstruction error
+
+#set threshold for anomalies
+threshold = np.quantile(recon_errs, 1 - anomaly_frac)
+anomaly_indices = np.where(recon_errs > threshold)[0]
+
+#calculate normal and anomaly errors
+normal_mask = recon_errs <= threshold
+normal_errors = recon_errs[normal_mask]
+
+anomaly_errors = recon_errs[anomaly_indices]
+anomaly_ids = test_ids[anomaly_indices]
+
+
+####################################################
+#visualise anomalies using reconstruction error density plot
+plt.figure(figsize=(10, 6))
+
+plot_norm = normal_errors
+plot_anom = anomaly_errors
+
+if len(plot_norm) > 10000:
+    plot_norm = np.random.choice(plot_norm, 10000, replace=False)
+
+if len(plot_anom) > 10000:
+    plot_anom = np.random.choice(plot_anom, 10000, replace=False)
+
+kde_norm = gaussian_kde(plot_norm)
+kde_anom = gaussian_kde(plot_anom)
+
+lo = np.concatenate([plot_norm, plot_anom]).min()
+hi = np.concatenate([plot_norm, plot_anom]).max()
+
+x = np.linspace(lo, hi, 300)
+
+plt.plot(x, kde_norm(x), color="tab:green", label=f"Normal (N={len(plot_norm):,})")
+plt.fill_between(x, kde_norm(x), color="tab:green", alpha=0.25)
+plt.plot(x, kde_anom(x), color="tab:red", label=f"Anomaly (N={len(plot_anom):,})")
+plt.fill_between(x, kde_anom(x), color="tab:red", alpha=0.25)
+
+plt.axvline(threshold, color="black", linestyle="--", label="Anomaly threshold")
+
+plt.xlabel("Reconstruction Error")
+plt.ylabel("Density")
+plt.title("Anomaly density for Autoencoder")
+
+plt.legend()
+plt.tight_layout()
+
+plt.savefig("anomaly_density_autoencoder.png", dpi=200)
+
+####################################################
+#compare galaxies with reconstructed images for anomalies
+
+#anomalies for three random anomalies
+original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
+reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
     
-    #visualise reconstruction error
-    plt.figure(figsize=(10, 5))
-
-    plt.hist(recon_errs, density=True, color = 'm', bins=50)
-
-    plt.xlabel("Reconstruction error")
-    plt.ylabel("Density")
-    plt.title("Galaxy Reconstruction Errors")
-
-    plt.savefig("recon_error_autoencoder.png", dpi=200)
-
-    #identify anomalies based on reconstruction error
-
-    #set threshold for anomalies
-    anomaly_threshold = np.percentile(recon_errs, 95)
-    anomaly_indices = np.where(recon_errs > anomaly_threshold)[0]
-
-    #calculate normal and anomaly errors
-    normal_errors = recon_errs[recon_errs <= anomaly_threshold]
-
-    anomaly_errors = recon_errs[anomaly_indices]
-    anomaly_ids = test_ids[anomaly_indices]
-
-    #visualise anomalies using reconstruction error density plot
-    plt.figure(figsize=(10, 6))
-
-    lo, hi = np.percentile(recon_errs, [0.1, 99.9])
-    bins = np.linspace(lo, hi, 80)
-
-    plt.hist(normal_errors, bins=bins, density=True, alpha=0.5,
-            color="tab:green", label="Normal")
-
-    plt.hist(anomaly_errors, bins=bins, density=True, alpha=0.5,
-            color="tab:red", label="Anomaly")
-
-    plt.xlabel("Reconstruction Error")
-    plt.ylabel("Density")
-    plt.title("Anomaly density for Autoencoder")
-    plt.legend()
-    plt.savefig("anomaly_density_autoencoder.png", dpi=200)
-
-
-    #compare galaxies with reconstructed images for anomalies
-
-    #anomalies for three random anomalies
-    original_anomalies = [og_imgs[i] for i in anomaly_indices[:3]]
-    reconstructed_anomalies = [recon_imgs[i] for i in anomaly_indices[:3]]
     
-    
-    #compare reconstructed cutout to actual
-    n_images = min(len(original_anomalies), 3)
-    fig, axes = plt.subplots(3, n_images, figsize=(12, 10))
+#compare reconstructed cutout to actual
+n_images = min(len(original_anomalies), 3)
+fig, axes = plt.subplots(3, n_images, figsize=(12, 10))
 
-    for i in range(len(original_anomalies)):
+for i in range(len(original_anomalies)):
 
-        #get images
-        original_image = np.asarray(original_anomalies[i]).squeeze()
-        reconstructed_image = np.asarray(reconstructed_anomalies[i]).squeeze()
+    #get images
+    original_image = np.asarray(original_anomalies[i]).squeeze()
+    reconstructed_image = np.asarray(reconstructed_anomalies[i]).squeeze()
         
-        pixel_error = np.square(original_image - reconstructed_image)
-        pixel_error = pixel_error / (pixel_error.max() + 1e-8)
+    pixel_error = np.square(original_image - reconstructed_image)
+    pixel_error = pixel_error / (pixel_error.max() + 1e-8)
         
-        #original image
-        axes[0, i].imshow(original_image, cmap='gray')
-        axes[0, i].set_title("Original")
-        axes[0, i].axis('off')
+    #original image
+    axes[0, i].imshow(original_image, cmap='gray')
+    axes[0, i].set_title("Original")
+    axes[0, i].axis('off')
 
-        #reconstructed image
-        axes[1, i].imshow(reconstructed_image, cmap='gray')
-        axes[1, i].set_title("Reconstructed")
-        axes[1, i].axis('off')
+    #reconstructed image
+    axes[1, i].imshow(reconstructed_image, cmap='gray')
+    axes[1, i].set_title("Reconstructed")
+    axes[1, i].axis('off')
 
-        #overlaid heatmap
-        axes[2, i].imshow(original_image, cmap='gray')
-        axes[2, i].imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
-        axes[2, i].set_title("Overlaid Heatmap")
-        axes[2, i].axis('off')
+    #overlaid heatmap
+    axes[2, i].imshow(original_image, cmap='gray')
+    axes[2, i].imshow(pixel_error, cmap='hot', alpha=0.6, vmin=0, vmax=1)
+    axes[2, i].set_title("Overlaid Heatmap")
+    axes[2, i].axis('off')
 
 
-    plt.tight_layout
-    plt.savefig("gal_compare_autoencoder.png", dpi=200, bbox_inches='tight')
+plt.tight_layout()
+plt.savefig("gal_compare_autoencoder.png", dpi=200, bbox_inches='tight')
 
-    #save anomalies in file
-    assert len(anomaly_ids) == len(anomaly_errors)
-    pd.DataFrame({"OBJECT_ID": anomaly_ids, "score": anomaly_errors}).to_csv("scores_autoencoder.csv", index=False)
+####################################################
+#save anomalies in file
+assert len(anomaly_ids) == len(anomaly_errors)
+pd.DataFrame({"OBJECT_ID": anomaly_ids, "score": anomaly_errors}).to_csv("scores_autoencoder.csv", index=False)
