@@ -174,15 +174,16 @@ del cached_images, cached_ids
 
 x_train = (
     tf.data.Dataset
-    .from_tensor_slices((train_images, train_images))
+    .from_tensor_slices(train_images)
     .map(lambda image: (image, image))
     .shuffle(500)
     .batch(batch_size)
     .prefetch(tf.data.AUTOTUNE)
 )
+
 x_val = (
     tf.data.Dataset
-    .from_tensor_slices((test_images, test_images))
+    .from_tensor_slices(test_images)
     .map(lambda image: (image, image))
     .batch(batch_size)
     .prefetch(tf.data.AUTOTUNE)
